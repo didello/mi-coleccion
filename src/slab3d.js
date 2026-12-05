@@ -1,6 +1,6 @@
 // Slab 3D de las cartas gradeadas: el modelo (public/modelos/slab.glb, hecho en blender/slab) es el mismo
 // para todas; aquí se dibujan la etiqueta de delante, la de detrás y la carta de cada pieza y se le ponen
-// como texturas al abrir su ficha.
+// como texturas (src/coleccion.js).
 import qrcode from "qrcode-generator";
 
 const LABEL_W = 1280, LABEL_H = 380; // 64 × 19 mm
@@ -135,27 +135,4 @@ export function genericBack(title) {
   x.fillStyle = "rgba(255,255,255,.28)"; fitText(x, title.toUpperCase(), CARD_W / 2, CARD_H / 2 + 20, CARD_W - 120, 64, 800, "center");
   x.restore();
   return c;
-}
-
-const toURL = (canvas) => new Promise((ok) => canvas.toBlob((b) => ok(URL.createObjectURL(b)), "image/png"));
-
-// Pone las texturas de la pieza en el slab. mv: el <model-viewer> con slab.glb.
-export async function dressSlab(mv, { label, card, back }) {
-  if (!mv.loaded) await new Promise((ok) => mv.addEventListener("load", ok, { once: true }));
-  const faces = {
-    Etiqueta: frontLabel(label),
-    EtiquetaTrasera: backLabel(label),
-    Carta: await cardFace(card),
-    CartaTrasera: typeof back === "string" ? back : genericBack(back.title),
-  };
-  const urls = [];
-  for (const m of mv.model.materials) {
-    const f = faces[m.name];
-    if (!f) continue;
-    const url = typeof f === "string" ? f : await toURL(f);
-    if (typeof f !== "string") urls.push(url);
-    const tex = await mv.createTexture(url);
-    m.pbrMetallicRoughness.baseColorTexture.setTexture(tex);
-  }
-  setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 4000);
 }

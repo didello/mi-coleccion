@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Mi Colección</title>
-  <meta name="description" content="Valor y evolución de mi colección de cartas, sellados y coleccionables.">
-  <meta name="theme-color" content="#070B14">
+  <meta name="description" content="Valor y evolución de mi colección de cartas, sellados y coleccionables, en una habitación 3D.">
+  <meta name="theme-color" content="#1d1b4a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,245 +14,407 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Marcellus+SC&display=swap">
-  <!-- «Ver ficha» desde la habitación 3D (/?pieza=…&desde=habitacion): solo la ficha, sin enseñar antes la app
-       por debajo mientras carga. Va aquí, antes de pintar nada. -->
-  <script>if(/[?&]pieza=/.test(location.search)&&/[?&]desde=habitacion\b/.test(location.search))document.documentElement.classList.add("desde-hab")</script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
   <style>
-    html.desde-hab,html.desde-hab body{background:#070B14}
-    html.desde-hab body>*:not(#auth):not(#overlay):not(#toast){visibility:hidden}
-    html.desde-hab #overlay{background:#070B14}
-    /* El acceso solo aparece si de verdad no hay sesión (con sesión se oculta antes de que pase el retraso). */
-    html.desde-hab #auth{animation:desdeHabAuth 0s linear 1.5s both}
-    @keyframes desdeHabAuth{from{visibility:hidden}to{visibility:visible}}
-    html.desde-hab body::after{content:"Abriendo la ficha…";position:fixed;inset:0;display:grid;place-items:center;color:#8d9bb8;font:500 15px Figtree,system-ui,sans-serif;z-index:1}
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #070B14; color: #EEF1F7;
+      font-family: Figtree, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+    /* Fondo: la foto de la bahía de Miami (del usuario) teñida de atardecer: cielo morado y rosa, horizonte naranja
+       y la ciudad en penumbra; la habitación flota en el cielo. Es fijo (no se repinta al mover la cámara). */
+    #fondo { position: fixed; inset: 0; overflow: hidden; background: #1d1b4a; }
+    #fondo > div { position: absolute; pointer-events: none; }
+    .f-foto { inset: 0; background: url(/habitacion/fondos/miami-bahia.webp) 50% 58% / cover no-repeat;
+      filter: saturate(1.25) brightness(.78) contrast(1.05) sepia(.25) hue-rotate(-12deg); }
+    @media (min-aspect-ratio: 1/1) { .f-foto { background-position: 50% 26%; } }
+    .f-foto-capa { inset: 0; background: linear-gradient(rgba(60,30,110,.65) 0%, rgba(200,70,110,.45) 32%, rgba(255,140,70,.42) 52%, rgba(60,30,60,.35) 70%, rgba(15,10,30,.55) 100%); mix-blend-mode: multiply; }
+    .f-sol { left: 62%; top: 44%; width: 46vmin; height: 46vmin; transform: translate(-50%, -50%); border-radius: 50%;
+      background: radial-gradient(circle, rgba(255,214,150,.75) 0%, rgba(255,160,90,.35) 30%, rgba(255,120,80,0) 70%); mix-blend-mode: screen; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+    .aviso { position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+      padding: 10px 18px; border-radius: 999px; background: rgba(7, 11, 20, 0.55); backdrop-filter: blur(8px);
+      font-size: 15px; letter-spacing: 0.01em; transition: opacity 0.4s; pointer-events: none; white-space: nowrap; }
+    .oculto { opacity: 0; }
+    #salir { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 14px; border: 0; border-radius: 999px;
+      padding: 9px 16px; font: inherit; font-size: 14px; color: #EEF1F7; background: rgba(7, 11, 20, 0.55);
+      backdrop-filter: blur(8px); cursor: pointer; transition: opacity 0.3s; }
+    #carga { position: fixed; inset: 0; display: grid; place-items: center; font-size: 14px; color: #9fb0cf;
+      transition: opacity 0.5s; pointer-events: none; }
+    .etiqueta-lab { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: 14px; font-size: 12px;
+      color: #9fb0cf; opacity: 0.7; text-align: right; line-height: 1.5; }
+    /* Fase 3: resumen del mueble, precios de las piezas y tarjeta rápida de una pieza */
+    .panel { position: fixed; background: rgba(7, 11, 20, 0.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 16px; transition: opacity 0.3s, transform 0.3s; }
+    .panel.oculto { pointer-events: none; transform: translateY(8px); }
+    #tarjeta { top: calc(60px + env(safe-area-inset-top)); left: 14px; min-width: 200px; padding: 12px 16px; }
+    .t-nombre { font-weight: 600; font-size: 17px; margin-bottom: 6px; }
+    /* Tirador para cambiar el tamaño de la tarjeta (esquina de abajo a la derecha). */
+    #tarjeta { transform-origin: top left; padding-bottom: 16px; transition: opacity 0.3s; }
+    .t-tamano { position: absolute; right: 3px; bottom: 3px; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; border-radius: 0 0 10px 0;
+      background: linear-gradient(135deg, transparent 50%, rgba(238,241,247,.35) 50%, rgba(238,241,247,.35) 58%, transparent 58%, transparent 70%, rgba(238,241,247,.35) 70%, rgba(238,241,247,.35) 78%, transparent 78%); opacity: .7; }
+    .t-tamano:hover { opacity: 1; }
+    .t-fila { display: flex; justify-content: space-between; gap: 18px; font-size: 14px; color: #9fb0cf; line-height: 1.7; }
+    .t-fila b { color: #EEF1F7; font-weight: 600; }
+    .t-led { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08); font-size: 14px; color: #9fb0cf; }
+    .t-colores { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .t-color { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,.18); background: var(--c); cursor: pointer; padding: 0; position: relative; overflow: hidden; }
+    .t-color[data-led="#000000"] { background: repeating-linear-gradient(45deg, #222 0 4px, #333 4px 8px); }
+    .t-color.sel { border-color: #EEF1F7; box-shadow: 0 0 0 2px rgba(238,241,247,.25); }
+    .t-otro { background: conic-gradient(#ff4848, #ffd94a, #57e37a, #3ff0e0, #4fa3ff, #9a6bff, #ff5fa8, #ff4848); }
+    .t-otro input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
+    .pos { color: #9be37a !important; } .neg { color: #ff8a80 !important; }
+    #etiquetas { position: fixed; inset: 0; pointer-events: none; transition: opacity 0.3s; }
+    .etiq { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(7, 11, 20, 0.72); color: #EEF1F7; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    #ficha { left: 0; right: 0; margin: 0 auto; bottom: calc(16px + env(safe-area-inset-bottom)); width: min(420px, calc(100% - 28px));
+      box-sizing: border-box; padding: 16px 18px; }
+    .f-datos { font-size: 12px; color: #9fb0cf; text-transform: uppercase; letter-spacing: 0.04em; }
+    .f-nombre { font-size: 18px; font-weight: 600; margin: 3px 0 8px; line-height: 1.25; }
+    .f-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .f-chips span { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); }
+    .f-cifras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+    .f-cifras span { display: block; font-size: 11px; color: #9fb0cf; }
+    .f-cifras b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .f-ver { display: block; text-align: center; padding: 10px; border-radius: 12px; background: #EEF1F7; color: #070B14;
+      font-weight: 600; text-decoration: none; }
+    @media (max-width: 420px) { .f-cifras { grid-template-columns: repeat(2, 1fr); } }
+    /* El lienzo va detrás de los paneles (se añade al final del body y si no los taparía). */
+    canvas { z-index: 1; } #fondo { z-index: 0; }
+    #carga, .aviso, #salir, .etiqueta-lab, .panel, #etiquetas { z-index: 2; }
+    /* Formularios (objetivo nuevo del monitor derecho, pieza nueva desde su mueble): ventana con el fondo bloqueado. */
+    .modal { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; background: rgba(3, 6, 12, 0.45);
+      transition: opacity 0.25s; padding: 16px; }
+    .modal.oculto { pointer-events: none; visibility: hidden; }
+    .modal form { width: min(560px, 100%); background: #111a33; border: 1px solid rgba(255,255,255,.1); border-radius: 18px;
+      padding: 20px 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+    .modal h3 { grid-column: 1 / -1; margin: 0 0 4px; font-size: 20px; }
+    .modal label { display: grid; gap: 6px; font-size: 13px; color: #9fb0cf; }
+    .modal label.full { grid-column: 1 / -1; }
+    .modal input, .modal select { font: inherit; font-size: 15px; color: #EEF1F7; background: #0b1122; border: 1px solid rgba(255,255,255,.12);
+      border-radius: 10px; padding: 9px 11px; outline: none; }
+    .modal input:focus, .modal select:focus { border-color: #9be37a; }
+    .modal .botones { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+    .modal .msg { flex: 1; font-size: 13px; color: #ff8a80; }
+    .modal button { font: inherit; font-weight: 600; font-size: 15px; border-radius: 12px; padding: 10px 16px; cursor: pointer; border: 0; }
+    .modal .cancelar { background: rgba(255,255,255,.08); color: #EEF1F7; }
+    .modal .primario { background: #9be37a; color: #0b1122; }
+    .modal button:disabled { opacity: .6; cursor: default; }
+    @media (max-width: 480px) { .modal form { grid-template-columns: 1fr; } }
+    .modal form { max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box; }
+    .modal .donde { grid-column: 1 / -1; font-size: 13px; color: #9fb0cf; margin-top: -2px; }
+    .modal label.chk { display: flex; align-items: center; gap: 8px; color: #EEF1F7; }
+    .modal label.chk input { width: 18px; height: 18px; accent-color: #9be37a; }
+    .modal [hidden] { display: none !important; }
+    /* Acceso: tarjeta estrecha sobre la habitación, que sigue girando detrás (fondo casi sin oscurecer). */
+    .acceso { background: linear-gradient(rgba(3,6,12,.15), rgba(3,6,12,.45)); align-items: end; padding-bottom: calc(10vh + env(safe-area-inset-bottom)); }
+    @media (min-width: 1000px) { .acceso { align-items: center; justify-items: end; padding: 16px 7vw 16px 16px; } }
+    .acceso form { width: min(380px, 100%); grid-template-columns: 1fr; background: rgba(13,17,38,.88); }
+    .ac-marca { font-weight: 700; letter-spacing: .32em; font-size: 13px; color: #ffcf9e; text-align: center; margin-bottom: -4px; }
+    .acceso h3 { text-align: center; }
+    .acceso .botones { flex-direction: column-reverse; align-items: stretch; }
+    .acceso .primario { width: 100%; }
+    .acceso .msg { text-align: center; min-height: 1em; }
+    .modal .msg.ok { color: #9be37a; }
+    .ac-otros { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 6px; }
+    .modal .ac-otros button { background: none; color: #9fb0cf; font-weight: 500; font-size: 13px; padding: 6px 8px; }
+    .modal .ac-otros button:hover { color: #EEF1F7; }
+    body:has(#acceso:not(.oculto)) .aviso { opacity: 0; }
+    .modal input { font-size: 16px; }   /* iPhone: con menos de 16 px hace zoom al tocar el campo */
+    #salirCuenta { margin-top: 4px; font: inherit; font-size: 11px; color: #9fb0cf; background: rgba(7,11,20,.55);
+      border: 1px solid rgba(255,255,255,.14); border-radius: 999px; padding: 3px 10px; cursor: pointer; pointer-events: auto; }
+    .t-anadir { display: block; width: 100%; margin-top: 10px; padding: 8px 10px; border-radius: 10px; border: 1px dashed rgba(155,227,122,.55);
+      background: rgba(155,227,122,.08); color: #9be37a; font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; }
+    .t-anadir:hover { background: rgba(155,227,122,.16); }
+    /* Flechas para pasar a la pieza (o al monitor) de al lado. */
+    .flecha { position: fixed; top: 50%; transform: translateY(-50%); z-index: 2; width: 46px; height: 46px; border-radius: 50%;
+      border: 1px solid rgba(255,255,255,.14); background: rgba(7, 11, 20, 0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      color: #EEF1F7; font-size: 26px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0 0 3px;
+      transition: opacity .25s, background .2s; }
+    .flecha:hover:not(:disabled) { background: rgba(7, 11, 20, 0.8); }
+    .flecha:disabled { opacity: .25; cursor: default; }
+    .flecha.oculto { opacity: 0; pointer-events: none; }
+    #ant { left: 10px; } #sig { right: 10px; }
+    #arr, #abj { left: 50%; top: auto; transform: translateX(-50%); padding: 0; }
+    #arr { top: calc(14px + env(safe-area-inset-top)); } #abj { bottom: calc(16px + env(safe-area-inset-bottom)); }
+    /* --- Móvil (pantallas estrechas). En el ordenador nada de esto se aplica. --- */
+    /* Monitores: su contenido a pantalla completa y en vertical (src/pantallas-movil.js). */
+    #movilPc { position: fixed; inset: 0; z-index: 3; overflow-y: auto; overscroll-behavior: contain; background: linear-gradient(#111a33, #070b14 60%);
+      opacity: 0; visibility: hidden; transform: translateY(14px); transition: opacity .3s, transform .3s, visibility .3s; -webkit-overflow-scrolling: touch; }
+    #movilPc.visible { opacity: 1; visibility: visible; transform: none; }
+    .mp-cab { position: sticky; top: 0; z-index: 1; background: rgba(5, 8, 15, .92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      padding: calc(10px + env(safe-area-inset-top)) 12px 0; display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 10px 8px;
+      border-bottom: 1px solid rgba(255,255,255,.08); }
+    .mp-cab button { font: inherit; border: 0; cursor: pointer; }
+    .mp-volver { padding: 8px 14px; border-radius: 999px; font-size: 14px; color: #EEF1F7; background: rgba(255,255,255,.08); }
+    .mp-tabs { grid-column: 1 / -1; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; }
+    .mp-tabs::-webkit-scrollbar { display: none; }
+    .mp-tab { flex: 1 0 auto; padding: 10px 12px 11px; font-size: 15px; color: #8d9bb8; background: none; border-bottom: 2px solid transparent !important; }
+    .mp-tab.act { color: #EEF1F7; font-weight: 600; border-bottom-color: #9be37a !important; }
+    .mp-cuerpo { padding: 6px 16px calc(28px + env(safe-area-inset-bottom)); }
+    #movilPc h2 { font-size: 24px; margin: 14px 0 12px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    #movilPc h2 small { font-size: 14px; font-weight: 400; color: #8d9bb8; }
+    #movilPc h3 { font-size: 16px; margin: 22px 0 10px; }
+    .mp-cifras { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .mp-cifras.tres { grid-template-columns: 1fr 1fr 1fr; }
+    .mp-cifra { background: rgba(255,255,255,.05); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+    .mp-cifra span { display: block; font-size: 12px; color: #8d9bb8; }
+    .mp-cifra b { display: block; font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mp-cifras.tres .mp-cifra b { font-size: 16px; }
+    .mp-cifra small { display: block; font-size: 12px; font-weight: 600; color: #8d9bb8; margin-top: 2px; }
+    .mp-barra { margin-bottom: 10px; }
+    .mp-barra div { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 5px; }
+    .mp-barra small { color: #8d9bb8; }
+    .mp-barra i { display: block; height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
+    .mp-barra i b { display: block; height: 100%; border-radius: 4px; }
+    #movilPc canvas.mp-graf { position: static; inset: auto; z-index: auto; display: block; width: 100%; touch-action: pan-y; }   /* (el lienzo 3D tiene reglas de pantalla completa) */
+    .mp-ley { display: flex; gap: 16px; font-size: 12px; color: #8d9bb8; margin-top: 4px; padding-left: 64px; }
+    .mp-ley i { display: inline-block; width: 18px; border-top: 3px solid var(--c); vertical-align: middle; margin-right: 6px; }
+    .mp-ley i.disc { border-top-style: dashed; border-top-width: 2px; }
+    .mp-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 8px; padding: 0 16px; }
+    .mp-chips::-webkit-scrollbar { display: none; }
+    .mp-chips button { flex: none; font: inherit; font-size: 14px; color: #8d9bb8; background: rgba(255,255,255,.05); border: 1px solid transparent; border-radius: 999px; padding: 7px 13px; cursor: pointer; }
+    .mp-chips button.act { color: #EEF1F7; font-weight: 600; background: #2a3963; border-color: rgba(238,241,247,.3); }
+    .mp-chips i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 7px; vertical-align: 1px; }
+    .mp-fila { display: flex; align-items: center; gap: 10px; padding: 8px; margin-bottom: 6px; border-radius: 12px; background: rgba(255,255,255,.045); }
+    .mp-mini { flex: none; width: 48px; height: 48px; border-radius: 8px; background: rgba(255,255,255,.06) center / 90% no-repeat; position: relative; }
+    .mp-mini:not(.con)::after { content: ""; position: absolute; inset: 0; margin: auto; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+    .mp-txt { flex: 1; min-width: 0; }
+    .mp-txt b, .mp-txt small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mp-txt b { font-size: 15px; font-weight: 600; }
+    .mp-txt small, .mp-der small { font-size: 12px; color: #8d9bb8; }
+    .mp-der { text-align: right; flex: none; }
+    .mp-der b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+    .mp-nuevo { display: block; width: 100%; margin-bottom: 12px; font: inherit; font-weight: 700; font-size: 15px; color: #0b1122; background: #9be37a; border: 0; border-radius: 12px; padding: 12px; cursor: pointer; }
+    .mp-vacio { text-align: center; padding: 48px 12px; } .mp-vacio b { display: block; font-size: 18px; margin-bottom: 6px; } .mp-vacio span, .mp-nota { color: #8d9bb8; font-size: 14px; }
+    @media (max-width: 700px) {
+      /* iPhone: un desenfoque de fondo encima del 3D se recalcula en cada fotograma y frena todo; aquí, paneles
+         casi opacos sin desenfoque. */
+      *, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+      .panel { background: rgba(7, 11, 20, 0.86); }
+      /* Tarjeta del mueble compacta: nombre y valor; se despliega (luz LED, añadir pieza) tocando el nombre. */
+      #tarjeta { top: calc(56px + env(safe-area-inset-top)); left: 10px; right: auto; min-width: 0; max-width: calc(100% - 20px); padding: 8px 12px; border-radius: 14px; }
+      .t-nombre { font-size: 15px; margin-bottom: 2px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+      .t-nombre::after { content: "▾"; font-size: 12px; color: #9fb0cf; transition: transform .2s; }
+      #tarjeta:not(.plegada) .t-nombre::after { transform: rotate(180deg); }
+      .t-fila { font-size: 13px; line-height: 1.5; gap: 14px; }
+      #tarjeta.plegada .t-fila + .t-fila, #tarjeta.plegada .t-led, #tarjeta.plegada .t-anadir, #tarjeta.plegada .t-tamano { display: none; }
+      #tarjeta.plegada { padding-bottom: 8px; }
+      #tarjeta.sin-plegar .t-nombre::after { display: none; }
+      /* Ficha rápida de la pieza más baja: cifras en una fila. */
+      #ficha { padding: 12px 14px; bottom: calc(10px + env(safe-area-inset-bottom)); width: calc(100% - 20px); }
+      .f-datos { font-size: 11px; } .f-nombre { font-size: 16px; margin: 2px 0 6px; } .f-chips { margin-bottom: 8px; }
+      .f-cifras { grid-template-columns: repeat(4, 1fr) !important; gap: 6px; margin-bottom: 10px; }
+      .f-cifras b { font-size: 13px; } .f-cifras span { font-size: 10px; }
+      .f-ver { padding: 9px; }
+      .flecha { width: 40px; height: 40px; font-size: 22px; }
+      #ant { left: 6px; } #sig { right: 6px; }
+      #arr { top: calc(60px + env(safe-area-inset-top)); }   /* arriba del todo chocaba con «Volver» */
+    }
+    /* En un montón de cajas, ↑ y ↓ van junto a la flecha de la derecha (abajo chocaban con «Ver ficha»). */
+    #arr.en-pila, #abj.en-pila { left: auto; right: 10px; transform: none; }
+    #arr.en-pila { top: calc(50% - 23px - 56px); } #abj.en-pila { top: calc(50% - 23px + 56px); bottom: auto; }
+    @media (max-width: 700px) { #arr.en-pila, #abj.en-pila { right: 6px; } #arr.en-pila { top: calc(50% - 20px - 50px); } #abj.en-pila { top: calc(50% - 20px + 50px); } }
+    /* Ficha completa de una pieza (src/ficha.js): la pieza en su visor 3D y el panel de cristal a la derecha
+       (en el móvil, una hoja que sube desde abajo). La habitación se queda desenfocada detrás. */
+    body.con-ficha > canvas { filter: blur(7px) brightness(.5) saturate(.9); transition: filter .35s; }
+    body > canvas { transition: filter .35s; }
+    body.con-ficha #movilPc { filter: blur(7px) brightness(.4); pointer-events: none; }
+    body.con-ficha .panel, body.con-ficha #salir, body.con-ficha #etiquetas, body.con-ficha .etiqueta-lab, body.con-ficha .aviso, body.con-ficha .flecha { opacity: 0 !important; pointer-events: none !important; }
+    #fichaG { position: fixed; inset: 0; z-index: 5; }
+    #fichaG .fg-visor { position: absolute; left: 0; top: 0; bottom: 0; right: min(440px, 42vw); opacity: 0; transition: opacity .3s; }
+    #fichaG .fg-visor canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: auto; cursor: grab; touch-action: none; }
+    #fichaG .fg-visor canvas:active { cursor: grabbing; }
+    #fichaG .fg-pista { position: absolute; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom)); text-align: center; font-size: 12px; color: #9fb0cf; pointer-events: none; }
+    #fichaG .fg-cerrar { position: absolute; top: calc(14px + env(safe-area-inset-top)); left: 14px; border: 0; border-radius: 999px; padding: 9px 16px; font: inherit; font-size: 14px;
+      color: #EEF1F7; background: rgba(7, 11, 20, 0.62); backdrop-filter: blur(8px); cursor: pointer; opacity: 0; transition: opacity .3s; }
+    #fichaG .fg-panel { position: absolute; top: 12px; right: 12px; bottom: 12px; width: min(420px, calc(42vw - 12px)); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
+      background: rgba(10, 15, 28, 0.84); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.09); border-radius: 18px;
+      padding: 18px 20px 24px; transform: translateX(30px); opacity: 0; transition: transform .35s cubic-bezier(.2,.8,.2,1), opacity .3s; outline: none; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+    #fichaG.dentro .fg-visor, #fichaG.dentro .fg-cerrar { opacity: 1; }
+    #fichaG.dentro .fg-panel { transform: none; opacity: 1; }
+    #fichaG .fg-asa { display: none; }
+    .fg-kicker { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #9fb0cf; text-transform: uppercase; letter-spacing: .04em; }
+    .fg-kicker i { width: 8px; height: 8px; border-radius: 50%; }
+    .fg-nombre { font-size: 21px; font-weight: 600; line-height: 1.25; margin: 6px 0 10px; }
+    .fg-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .fg-tag { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,.09); color: #d5dcea; }
+    .fg-tag.fg-slab { background: rgba(245,200,75,.16); color: #f5c84b; }
+    .fg-valor { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 14px; background: rgba(255,255,255,.05); margin-bottom: 14px; }
+    .fg-valor .v { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .fg-valor .u { font-size: 12px; color: #9fb0cf; margin-top: 2px; }
+    .fg-pill { flex: none; font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .fg-pill.up { background: rgba(155,227,122,.14); color: #9be37a; } .fg-pill.down { background: rgba(255,138,128,.14); color: #ff8a80; } .fg-pill.flat { background: rgba(255,255,255,.08); color: #9fb0cf; }
+    #fichaG section { border-top: 1px solid rgba(255,255,255,.08); padding: 14px 0 4px; }
+    #fichaG h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+    #fichaG h4 { margin: 12px 0 6px; font-size: 13px; font-weight: 600; color: #d5dcea; }
+    .fg-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; } .fg-cab h3 { margin: 0 !important; }
+    .fg-msg { font-size: 12px; color: #9fb0cf; line-height: 1.5; margin: 6px 0; }
+    .fg-msg a, .fg-datos a { color: #c6f36b; }
+    .fg-graf { position: relative; margin: 4px 0 2px; }
+    .fg-graf svg { display: block; overflow: visible; }
+    .fg-gl { stroke: rgba(255,255,255,.07); } .fg-ax { fill: #8090b0; font-size: 10.5px; font-family: Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    .fg-aro { position: absolute; width: 12px; height: 12px; margin: -8px 0 0 -8px; border: 2px solid; border-radius: 50%; pointer-events: none; }
+    .fg-tip { position: absolute; z-index: 2; min-width: 150px; max-width: 230px; padding: 8px 10px; border-radius: 10px; background: #0b1222; border: 1px solid rgba(255,255,255,.14);
+      font-size: 12px; line-height: 1.5; pointer-events: none; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+    .fg-tip b { display: block; font-weight: 600; margin-bottom: 2px; } .fg-tip span { display: block; color: #9fb0cf; } .fg-tip em { font-style: normal; color: #EEF1F7; font-weight: 600; }
+    .fg-tip .fg-tt { font-size: 11px; margin-top: 3px; }
+    .fg-ley { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: #9fb0cf; margin-bottom: 8px; }
+    .fg-ley i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+    .fg-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0; } .fg-stats.uno { grid-template-columns: 1fr; }
+    .fg-stat { padding: 9px 10px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid transparent; }
+    .fg-stat.me { border-color: rgba(198,243,107,.35); background: rgba(198,243,107,.06); }
+    .fg-stat .l { font-size: 11px; color: #9fb0cf; } .fg-stat .v { font-size: 15px; font-weight: 600; margin: 2px 0; font-variant-numeric: tabular-nums; } .fg-stat .s { font-size: 11px; color: #7f8ca8; }
+    .fg-venta { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.05); font-size: 12px; color: #d5dcea; text-decoration: none; }
+    .fg-venta .sd { color: #9fb0cf; white-space: nowrap; } .fg-venta .st { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fg-venta .sp { font-weight: 600; font-variant-numeric: tabular-nums; }
+    a.fg-venta:hover .st { color: #c6f36b; }
+    .fg-datos { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; } .fg-datos dt { color: #9fb0cf; } .fg-datos dd { margin: 0; overflow-wrap: anywhere; }
+    .fg-nota { font-size: 13px; color: #d5dcea; background: rgba(255,255,255,.05); padding: 10px 12px; border-radius: 10px; }
+    .fg-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; } .fg-form[hidden] { display: none; } .fg-form .ancho { grid-column: 1 / -1; }
+    .fg-form label { display: grid; gap: 5px; font-size: 12px; color: #9fb0cf; }
+    .fg-form input[type=number], .fg-form input[type=date], .fg-form input[type=url], .fg-form input:not([type]) { font: inherit; font-size: 14px; color: #EEF1F7; background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.12); border-radius: 10px; padding: 8px 10px; min-width: 0; color-scheme: dark; }
+    .fg-form input:disabled { opacity: .45; }
+    .fg-form input:focus { outline: none; border-color: #c6f36b; }
+    .fg-chk { display: grid; gap: 3px; font-size: 13px !important; color: #EEF1F7 !important; margin-bottom: 8px; cursor: pointer; }
+    .fg-chk input { accent-color: #c6f36b; margin: 0 6px 0 0; vertical-align: -2px; } .fg-chk small { font-size: 11.5px; color: #9fb0cf; } .fg-chk a { font-size: 12px; color: #c6f36b; }
+    .fg-aviso { font-size: 12px; color: #f5c84b; background: rgba(245,200,75,.08); padding: 8px 10px; border-radius: 10px; }
+    .fg-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+    .fg-botones button { font: inherit; font-size: 14px; padding: 9px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.18); background: transparent; color: #EEF1F7; cursor: pointer; }
+    .fg-botones .fg-prim { background: #EEF1F7; color: #070B14; border-color: #EEF1F7; font-weight: 600; }
+    .fg-botones .fg-peligro { background: #ff6b5e; border-color: #ff6b5e; color: #1a0705; font-weight: 600; }
+    .fg-toast { position: absolute; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3; max-width: calc(100% - 40px);
+      padding: 10px 16px; border-radius: 12px; background: #EEF1F7; color: #070B14; font-size: 14px; font-weight: 500; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+    @media (max-width: 760px) {
+      #fichaG .fg-visor { right: 0; bottom: 50vh; }
+      #fichaG .fg-pista { bottom: 8px; }
+      #fichaG .fg-panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 50vh; border-radius: 20px 20px 0 0; border-bottom: 0; padding: 6px 16px calc(24px + env(safe-area-inset-bottom));
+        transform: translateY(40px); transition: transform .35s cubic-bezier(.2,.8,.2,1), opacity .3s, height .35s cubic-bezier(.2,.8,.2,1); }
+      #fichaG.hoja-arriba .fg-panel { height: calc(100% - 64px - env(safe-area-inset-top)); }
+      #fichaG .fg-asa { display: block; width: 100%; height: 22px; cursor: pointer; position: sticky; top: -6px; z-index: 2; margin: -6px 0 4px; background: inherit; }
+      #fichaG .fg-asa::after { content: ""; display: block; width: 42px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.28); margin: 9px auto 0; }
+      .fg-nombre { font-size: 19px; } .fg-valor .v { font-size: 24px; }
+      .fg-toast { bottom: calc(50vh + 12px); }
+    }
+    /* Exportar (junto a «Salir de la cuenta») y aviso mensual de precios de eBay (arriba, en el centro). */
+    #exportar { margin-top: 4px; font: inherit; font-size: 11px; color: #9fb0cf; background: rgba(7,11,20,.55); border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
+    #exportar:hover { color: #EEF1F7; }
+    #avisoEbay { top: calc(14px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); max-width: min(420px, calc(100% - 300px)); padding: 0; border-color: rgba(245,200,75,.35); }
+    #avisoEbay[hidden] { display: none; }
+    #avisoEbay .ae-cab { display: block; width: 100%; font: inherit; font-size: 13px; color: #f5c84b; background: none; border: 0; padding: 8px 14px; cursor: pointer; text-align: center; }
+    #avisoEbay .ae-cab span { display: inline-block; transition: transform .2s; }
+    #avisoEbay.abierto .ae-cab span { transform: rotate(180deg); }
+    #avisoEbay .ae-lista { display: none; padding: 0 12px 12px; }
+    #avisoEbay.abierto .ae-lista { display: grid; gap: 6px; }
+    #avisoEbay .ae-lista button { font: inherit; font-size: 13px; text-align: left; color: #EEF1F7; background: rgba(255,255,255,.06); border: 0; border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+    #avisoEbay .ae-lista button:hover { background: rgba(255,255,255,.12); }
+    #avisoEbay small { font-size: 11.5px; color: #9fb0cf; }
+    body.con-ficha #avisoEbay { display: none; }
+    @media (max-width: 760px) { #avisoEbay { top: auto; bottom: calc(76px + env(safe-area-inset-bottom)); left: 10px; right: 10px; transform: none; max-width: none; } }
+    /* Buscador de la pestaña Colección del monitor: barra abajo, en el centro. */
+    #buscador { left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(460px, calc(100% - 28px)); box-sizing: border-box;
+      display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-color: rgba(155,227,122,.45); }
+    #buscador.oculto { transform: translate(-50%, 8px); }
+    #buscador span { color: #9fb0cf; font-size: 18px; }
+    #buscador input { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: #EEF1F7; background: none; border: 0; outline: none; }
+    #buscador input::-webkit-search-cancel-button { display: none; }
+    #buscador .b-borrar { border: 0; background: rgba(255,255,255,.08); color: #9fb0cf; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; font-size: 12px; }
+    /* Colección en el móvil (vista del monitor): buscador y filas que se tocan. */
+    .mp-buscar { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 10px 14px; border-radius: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); }
+    .mp-buscar span { color: #8d9bb8; font-size: 18px; }
+    .mp-buscar input { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: #EEF1F7; background: none; border: 0; outline: none; }
+    .mp-boton-fila { display: block; width: 100%; padding: 0; margin: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+    .mp-boton-fila:active .mp-fila { background: rgba(255,255,255,.1); }
+    /* Ajuste de las cartas de sobre y aviso corto (abajo, en el centro). */
+    #ajustePull { left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(460px, calc(100% - 28px)); box-sizing: border-box; padding: 14px 16px; display: grid; gap: 8px; border-color: rgba(155,227,122,.45); }
+    #ajustePull.oculto { transform: translate(-50%, 8px); visibility: hidden; }
+    #ajustePull label { font-size: 15px; }
+    #ajustePull input { width: 64px; font: inherit; font-size: 16px; color: #EEF1F7; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 8px; padding: 4px 8px; margin: 0 4px; color-scheme: dark; }
+    #ajustePull small { font-size: 12px; color: #9fb0cf; line-height: 1.45; }
+    #ajustePull div { display: flex; justify-content: flex-end; gap: 8px; }
+    #ajustePull button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.18); background: transparent; color: #EEF1F7; cursor: pointer; }
+    #ajustePull .primario { background: #EEF1F7; color: #070B14; border-color: #EEF1F7; font-weight: 600; }
+    #avisoBreve { left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); padding: 10px 16px; font-size: 14px; max-width: calc(100% - 40px); pointer-events: none; z-index: 6; }
+    #avisoBreve.oculto { transform: translate(-50%, -6px); }
+    @media (max-width: 760px) { #avisoBreve { top: auto; bottom: calc(84px + env(safe-area-inset-bottom)); width: calc(100% - 32px); } #avisoBreve.oculto { transform: translate(-50%, 6px); } }
+    #movilPc ~ #ajustePull, #ajustePull { z-index: 6; }
+    .mp-pull { display: flex; justify-content: space-between; gap: 10px; width: 100%; margin: 12px 0 4px; padding: 12px 14px; border-radius: 12px; border: 0; background: rgba(255,255,255,.045); color: #EEF1F7; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+    .mp-pull b { color: #9be37a; font-weight: 600; flex: none; }
+    .mp-deshacer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin: -2px 0 10px; font-size: 13px; color: #8d9bb8; }
+    .mp-deshacer button { font: inherit; font-size: 13px; color: #9fb0cf; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+    .mp-deshacer .si { color: #070B14; background: #EEF1F7; border-color: #EEF1F7; font-weight: 600; }
+    .mp-obj { flex-wrap: wrap; }
+    #avisoBreve button { pointer-events: auto; margin-left: 12px; font: inherit; font-size: 13px; font-weight: 600; color: #070B14; background: #EEF1F7; border: 0; border-radius: 999px; padding: 4px 12px; cursor: pointer; }
   </style>
 </head>
 <body>
-<div class="authwrap" id="auth">
-  <form class="authcard" id="authForm">
-    <div class="brand"><div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#241703" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="11" height="15" rx="2"/><path d="M9 21h9a2 2 0 0 0 2-2V8"/></svg></div><div><h1>Mi Colección</h1><div class="sub" id="authTitle">Entrar</div></div></div>
-    <label>Correo<input id="authEmail" type="email" autocomplete="email" required></label>
-    <label id="authPassL">Contraseña<input id="authPass" type="password" minlength="8" autocomplete="current-password" required></label>
-    <button type="submit" class="primary" id="authGo">Entrar</button>
-    <div class="msg" id="authMsg" role="status"></div>
-    <div class="authlinks">
-      <button type="button" class="ghost" id="authToUp">Crear cuenta</button>
-      <button type="button" class="ghost" id="authToReset">He olvidado la contraseña</button>
-      <button type="button" class="ghost" id="authToIn" hidden>Ya tengo cuenta</button>
-    </div>
-  </form>
-</div>
-<div class="authwrap" id="newPassBox" hidden>
-  <form class="authcard" id="newPassForm">
-    <h2>Nueva contraseña</h2>
-    <label>Contraseña nueva<input id="newPass" type="password" minlength="8" autocomplete="new-password" required></label>
-    <button type="submit" class="primary">Guardar</button>
-    <div class="msg" id="newPassMsg" role="status"></div>
-  </form>
-</div>
-
-<div class="bgart" aria-hidden="true"></div>
-<div class="wrap">
-  <header class="top">
-    <div class="brand">
-      <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#241703" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="11" height="15" rx="2"/><path d="M9 21h9a2 2 0 0 0 2-2V8"/></svg></div>
-      <div style="min-width:0"><h1>Mi Colección</h1><div class="sub" id="updated">Cargando…</div></div>
-    </div>
-    <div class="actions">
-      <button id="btnAdd" type="button" class="primary">+ Añadir</button>
-      <button id="btnExport" type="button">Descargar para Excel</button>
-      <button id="btnOut" type="button" class="ghost" hidden>Salir</button>
-    </div>
-  </header>
-
-  <div class="warn duewarn" id="ebayDue" role="status" hidden></div>
-
-  <section class="hero" aria-label="Resumen de la colección">
-    <div>
-      <div class="eyebrow" id="heroLabel">Valor total de la colección</div>
-      <div class="big" id="kVal">—</div>
-      <div class="row1"><span class="pill flat" id="kPl">—</span><span class="m" id="kPlS"></span></div>
-      <div class="kpis">
-        <div class="kpi"><div class="eyebrow">Invertido</div><div class="v" id="kInv">—</div><div class="s" id="kInvS"></div></div>
-        <div class="kpi"><div class="eyebrow">Piezas</div><div class="v" id="kPcs">—</div><div class="s" id="kPcsS"></div></div>
-        <div class="kpi"><div class="eyebrow">Precio fiable</div><div class="v" id="kRel">—</div><div class="s">del valor total</div></div>
+  <div id="fondo"><div class="f-foto"></div><div class="f-foto-capa"></div><div class="f-sol"></div></div>
+  <div id="carga">Cargando la habitación… <span id="pct"></span></div>
+  <button id="salir" class="oculto" type="button">← Alejar</button>
+  <div class="etiqueta-lab"><span id="estado"></span><br><button id="exportar" type="button" hidden title="Descarga tu colección, el historial de precios y las ventas en un CSV">Exportar CSV</button> <button id="salirCuenta" type="button" hidden>Salir de la cuenta</button></div>
+  <div id="avisoEbay" class="panel" role="status" hidden></div>
+  <form id="ajustePull" class="panel oculto" novalidate><label>Cartas de sobre: coste al <input type="number" min="0" max="100" step="5" inputmode="numeric" aria-label="Porcentaje del precio raw"> % del precio raw</label>
+    <small>Se aplica a las cartas nuevas que marques como «Obtenida de sobres / caja», el día en que tengan precio raw. Las que ya tienen coste no cambian.</small>
+    <div><button type="button" class="cancelar">Cancelar</button><button type="submit" class="primario">Guardar</button></div></form>
+  <div id="avisoBreve" class="panel oculto" role="status"></div>
+  <div id="buscador" class="panel oculto"><span aria-hidden="true">⌕</span><input type="search" placeholder="Buscar en tu colección…" aria-label="Buscar en tu colección" autocomplete="off" enterkeyhint="done"><button type="button" class="b-borrar" aria-label="Borrar la búsqueda">✕</button></div>
+  <div id="acceso" class="modal acceso oculto" aria-hidden="true">
+    <form novalidate>
+      <div class="ac-marca">DIEGO’S LAB</div>
+      <h3 id="acTitulo">Entra en tu colección</h3>
+      <label class="full">Correo<input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" required></label>
+      <label class="full" id="acClave">Contraseña<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+      <div class="botones"><span class="msg" aria-live="polite"></span><button type="submit" class="primario" id="acIr">Entrar</button></div>
+      <div class="ac-otros">
+        <button type="button" data-m="up">Crear cuenta</button>
+        <button type="button" data-m="reset">He olvidado la contraseña</button>
+        <button type="button" data-m="in" hidden>Ya tengo cuenta</button>
+        <button type="button" data-demo hidden>Ver la copia de prueba</button>
       </div>
-    </div>
-    <div class="herochart"><div id="heroChart"></div><div class="cap" id="heroCap"></div></div>
-  </section>
-
-  <nav class="tabs" role="tablist" aria-label="Secciones">
-    <button type="button" role="tab" id="tab-col" aria-controls="p-col" aria-selected="true" data-tab="col">Colección<span class="cnt" id="cntCol"></span></button>
-    <button type="button" role="tab" id="tab-evo" aria-controls="p-evo" aria-selected="false" data-tab="evo">Evolución</button>
-    <button type="button" role="tab" id="tab-wish" aria-controls="p-wish" aria-selected="false" data-tab="wish">Objetivos<span class="cnt" id="cntWish"></span></button>
-    <button type="button" role="tab" id="tab-topps" aria-controls="p-topps" aria-selected="false" data-tab="topps">Topps<span class="cnt" id="cntTopps"></span></button>
-    <button type="button" role="tab" id="tab-sales" aria-controls="p-sales" aria-selected="false" data-tab="sales">Ventas<span class="cnt" id="cntSales"></span></button>
-  </nav>
-
-  <section class="panel" id="addPanel" hidden aria-label="Añadir producto">
-    <h3>Añadir producto a la colección</h3>
-    <form id="addForm" class="form">
-      <label class="full">Nombre<input id="fName" required placeholder="Ej. Charizard ex 199/165"></label>
-      <label>Categoría<select id="fCat"><optgroup label="Cartas · álbumes"><option value="pokemon">Pokémon</option><option value="dragonball">Dragon Ball</option><option value="futbol">Fútbol</option></optgroup><optgroup label="Juegos · expositor"><option value="videojuegos">Videojuegos</option></optgroup><optgroup label="Varios · vitrina"><option value="otro">Varios (figuras, consolas, objetos…)</option><option value="arte">Láminas / arte</option><option value="vhs">VHS</option></optgroup></select></label>
-      <label>Tipo<select id="fKind"></select></label>
-      <label>Set / colección<input id="fSet"></label>
-      <label id="fGradeL">Nota de gradeo<input id="fGrade" placeholder="PSA 10"></label>
-      <label id="fCertL" hidden>Nº de certificado<input id="fCert" inputmode="numeric" placeholder="Opcional · sale en la etiqueta"></label>
-      <div class="full msg" id="fWhere"></div>
-      <label>Cantidad<input id="fQty" type="number" min="1" value="1"></label>
-      <label>Pagado (unidad, $)<input id="fPaid" type="number" step="0.01" min="0"></label>
-      <label class="full pullchk"><span><input type="checkbox" id="fPull"> Obtenida de sobres / caja</span><small>El coste será el <b class="pullpct">50%</b> del precio raw del día en que se registre.</small></label>
-      <label>Valor actual (unidad, $)<input id="fVal" type="number" step="0.01" min="0" placeholder="si lo sabes"></label>
-      <label class="full">Enlace de referencia (opcional)<input id="fRef" type="url" placeholder="Si lo dejas vacío, la revisión diaria lo busca en PriceCharting"></label>
     </form>
-    <div class="formbar">
-      <button class="primary" id="addSave" type="button">Guardar</button>
-      <button class="ghost" id="addCancel" type="button">Cancelar</button>
-      <span class="msg">Si pegas el enlace de PriceCharting o SportsCardsPro, la revisión diaria actualizará su precio sola.</span>
-    </div>
-  </section>
-
-  <section class="panel" id="importPanel" hidden aria-label="Importar la colección anterior">
-    <h3>Trae tu colección de la versión anterior</h3>
-    <p class="msg" style="margin:0">Pulsa el botón y elige la carpeta <b>migracion</b> que está dentro del proyecto <b>mi-coleccion</b> (en Documentos). Se suben tus piezas, el historial de precios, las fotos y el álbum de Topps. Solo hace falta hacerlo una vez.</p>
-    <div class="formbar"><button type="button" class="primary" id="importGo">Elegir la carpeta «migracion»</button><span class="msg" id="importMsg"></span></div>
-    <input type="file" id="importInput" webkitdirectory multiple hidden>
-  </section>
-
-  <!-- Colección -->
-  <section id="p-col" role="tabpanel" aria-labelledby="tab-col" style="display:flex;flex-direction:column;gap:16px">
-    <div class="toolbar">
-      <label class="search" for="q"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Buscar por nombre, set o código" aria-label="Buscar en la colección"></label>
-      <div class="sortbox">
-        <select id="sort" aria-label="Ordenar por">
-          <option value="value">Valor total</option>
-          <option value="plpct">% de revalorización</option>
-          <option value="pl">Ganancia en $</option>
-          <option value="week">Cambio última revisión</option>
-          <option value="paid">Precio pagado</option>
-          <option value="reliab">Fiabilidad del precio</option>
-          <option value="name">Nombre (A-Z)</option>
-        </select>
-        <button type="button" id="sortDir" class="iconbtn" aria-label="Cambiar orden">↓</button>
-      </div>
-      <div class="seg" role="group" id="cLay" aria-label="Cómo ver la colección"><button type="button" data-clay="album" aria-pressed="true">🖼️ Marcos</button><button type="button" data-clay="grid" aria-pressed="false">▦ Cuadrícula</button></div>
-    </div>
-    <div class="toolbar" style="justify-content:space-between">
-      <div class="chips" id="chips" role="group" aria-label="Filtrar por categoría"></div>
-      <div class="imgpick"><span class="msg" id="mLbl"></span><div class="seg" role="group" id="mSeg" aria-label="Imagen de esta categoría"><button type="button" id="mOff" aria-pressed="true">Imagen oficial</button><button type="button" id="mMine" aria-pressed="false">Mi copia</button></div></div>
-    </div>
-    <div class="grid" id="grid"><div class="empty">Cargando tu colección…</div></div>
-    <div id="calbum" hidden></div>
-    <div class="legend">
-      <span><span class="tag src-guia">Guía</span> guía de precios, mucho volumen</span>
-      <span><span class="tag src-ebay">eBay</span> ventas reales, menos volumen</span>
-      <span><span class="tag src-manual">Sin comparables</span> valor = lo que pagaste hasta que haya ventas</span>
-    </div>
-  </section>
-
-  <!-- Objetivos -->
-  <section id="p-wish" role="tabpanel" aria-labelledby="tab-wish" hidden style="display:flex;flex-direction:column;gap:16px">
-    <div class="panel">
-      <h3>Añadir un objetivo</h3>
-      <form id="wForm" class="form">
-        <label class="full">Qué buscas<input id="wName" required placeholder="Ej. Metal Gear Solid PS1 sellado, cualquier nota"></label>
-        <label>Categoría<select id="wCat"><option value="pokemon">Pokémon</option><option value="dragonball">Dragon Ball</option><option value="futbol">Fútbol</option><option value="arte">Arte / láminas</option><option value="videojuegos">Videojuegos</option><option value="vhs">VHS</option><option value="otro">Otro</option></select></label>
-        <label>Tipo<select id="wKind"><option>Graded</option><option>Sellado</option><option>Suelta</option><option>Lámina</option></select></label>
-        <label>Nota de gradeo (si aplica)<input id="wGrade" placeholder="PSA 10"></label>
-        <label>Precio objetivo ($)<input id="wTarget" type="number" step="0.01" min="0"></label>
-        <label class="full">Enlace de referencia (opcional)<input id="wRef" type="url" placeholder="https://…"></label>
-      </form>
-      <div class="formbar"><button type="button" class="primary" id="wSave">Añadir objetivo</button><span class="msg" id="wMsg"></span></div>
-    </div>
-    <div class="wlist" id="wlist"><div class="empty">Aún no tienes objetivos. Añade lo que buscas y el precio al que lo comprarías.</div></div>
-  </section>
-
-  <!-- Evolución -->
-  <section id="p-evo" role="tabpanel" aria-labelledby="tab-evo" hidden style="display:flex;flex-direction:column;gap:16px">
-    <div class="toolbar" style="justify-content:space-between">
-      <div class="evochips"><div class="chips" id="evoChips" role="group" aria-label="Filtrar evolución por categoría"></div><div class="chips subchips" id="evoSubChips" role="group" aria-label="Subcategorías de Varios" hidden></div></div>
-      <div class="seg" role="group" aria-label="Periodo"><button type="button" data-r="7" aria-pressed="false">7 días</button><button type="button" data-r="30" aria-pressed="true">30 días</button><button type="button" data-r="all" aria-pressed="false">Todo</button></div>
-    </div>
-    <div class="evo">
-      <div class="panel">
-        <div class="evostats"><div><div class="eyebrow">Valor</div><div class="v" id="evoVal">—</div></div><div><div class="eyebrow">Cambio en el periodo</div><div class="v" id="evoChg">—</div></div></div>
-        <div id="evoChart"></div>
-        <div class="legend"><span><span style="display:inline-block;width:18px;height:3px;background:var(--lime);vertical-align:middle;border-radius:2px"></span> Valor de mercado</span><span><span style="display:inline-block;width:18px;border-top:2px dashed var(--faint);vertical-align:middle"></span> Invertido</span><span id="evoNote"></span></div>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
-        <div class="panel"><h3 style="font-size:16px" id="barsTitle">Reparto por categoría</h3><div class="bars" id="bars"></div></div>
-        <div class="panel"><h3 style="font-size:16px">Lo que más se ha movido</h3><div class="movers" id="movers"></div></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Ventas -->
-  <section id="p-sales" role="tabpanel" aria-labelledby="tab-sales" hidden style="display:flex;flex-direction:column;gap:16px">
-    <div class="empty" id="salesEmpty">Aún no has registrado ventas. Abre la ficha de una carta y marca «Vendida».</div>
-    <div id="salesBody" class="salesbody" hidden>
-      <div class="panel">
-        <div class="evostats"><div><div class="eyebrow">Total vendido</div><div class="v" id="sTotal">—</div></div><div><div class="eyebrow">Comprado</div><div class="v" id="sCost">—</div></div><div><div class="eyebrow">Ganancia</div><div class="v" id="sGain">—</div></div></div>
-        <div id="salesChart"></div>
-        <div class="legend"><span><i class="lk" style="background:var(--lime)"></i> Vendido (acumulado)</span><span><i class="lk" style="background:var(--loss)"></i> Comprado (acumulado)</span></div>
-        <div class="msg" id="sNote"></div>
-      </div>
-      <div class="salelist" id="salesList"></div>
-    </div>
-  </section>
-
-  <!-- Topps -->
-  <section id="p-topps" role="tabpanel" aria-labelledby="tab-topps" hidden style="display:flex;flex-direction:column;gap:16px">
-    <div class="panel tphead">
-      <div class="tptop">
-        <div style="min-width:0"><div class="eyebrow">Topps × Pokémon · 1999–2004</div><h3 id="tpTitle">Cargando las cartas…</h3><div class="msg" id="tpSub"></div></div>
-        <div class="seg" role="group" id="tpView" aria-label="Qué ver"><button type="button" data-v="sets" aria-pressed="true">Sets completos</button><button type="button" data-v="fav" aria-pressed="false">Legendarios y favoritos</button></div>
-      </div>
-      <div class="tpbar" aria-hidden="true"><i id="tpFill" style="width:0"></i></div>
-      <div id="tpPick"></div>
-    </div>
-    <div id="tpBanner"></div>
-    <div class="toolbar">
-      <label class="search" for="tpQ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="tpQ" type="search" placeholder="Buscar por Pokémon o número" aria-label="Buscar cartas Topps"></label>
-      <div class="seg" role="group" id="tpLay" aria-label="Cómo verlas"><button type="button" data-lay="album" aria-pressed="true">📖 Álbum</button><button type="button" data-lay="grid" aria-pressed="false">▦ Cuadrícula</button></div>
-      <div class="seg" role="group" id="tpFilt" aria-label="Mostrar"><button type="button" data-f="all" aria-pressed="true">Todas</button><button type="button" data-f="miss" aria-pressed="false">Me faltan</button><button type="button" data-f="own" aria-pressed="false">Las tengo</button><button type="button" data-f="want" aria-pressed="false">★ Las quiero</button></div>
-    </div>
-    <div id="tpGrid"><div class="empty">Cargando las cartas…</div></div>
-    <div class="legend">
-      <span>Marca <b>Ya la tengo</b> cuando la compres: se crea su ficha en tu colección (Pokémon) con el precio raw de hoy.</span>
-      <span>★ = la versión que quieres conseguir.</span>
-      <span id="tpSrc"></span>
-    </div>
-  </section>
-
-  <aside class="foot" id="nota-precios" style="flex-direction:column">
-    <p id="pullNote"><strong>Cartas obtenidas de sobres o cajas:</strong> su precio de compra es una estimación, el <span class="pullset"><input id="pullPctIn" type="number" min="0" max="100" step="5" value="50" aria-label="Porcentaje del precio raw"> %</span> del precio raw el día en que se registran; después no cambia. Si la caja de la que salieron también está en tu colección como sellada, baja su cantidad para no contarla dos veces. <span id="pullCount"></span></p>
-    <p><strong>Los precios de mercado no incluyen sales tax, envío ni comisiones.</strong> Son lo que se paga solo por el artículo en ventas recientes (PriceCharting, SportsCardsPro y eBay). Las piezas con fuente «Guía» se actualizan solas cada día; las de eBay y sin comparables mantienen su valor hasta que lo cambies. Si vendes, lo que recibes será menor. La ganancia es más exacta si en «Pagado» apuntas tu coste total, con tax, envío y gradeo incluidos.</p>
-  </aside>
-</div>
-
-<div class="overlay" id="overlay" hidden>
-  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="dName">
-    <div class="sheethead">
-      <button type="button" class="ghost" id="dClose">← Volver</button>
-      <div class="seg" role="group" aria-label="Imagen de la carta"><button type="button" id="dOff" aria-pressed="true">Oficial</button><button type="button" id="dMine" aria-pressed="false">Mi copia</button></div>
-    </div>
-    <div class="stagecol">
-      <div class="stage" id="stage"></div>
-      <div class="stagectl">
-        <button type="button" id="dFlip">↻ Dar la vuelta</button>
-        <button type="button" id="dGyro" hidden>Mover con el móvil</button>
-        <button type="button" id="dPhoto" hidden>Subir mi foto</button>
-      </div>
-      <div class="imgsrc" id="imgsrc"></div>
-      <div class="hint">Mueve el ratón sobre la carta para inclinarla · doble clic para darle la vuelta</div>
-    </div>
-    <div class="info" id="info"></div>
   </div>
-</div>
-<input type="file" id="photoInput" accept="image/*" hidden>
-<div class="toast" id="toast" hidden></div>
-
-<script type="module" src="/src/app.js"></script>
+  <div id="nuevaClave" class="modal oculto" aria-hidden="true">
+    <form novalidate>
+      <h3>Contraseña nueva</h3>
+      <label class="full">Escribe tu contraseña nueva<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+      <div class="botones"><span class="msg" aria-live="polite"></span><button type="submit" class="primario">Guardar</button></div>
+    </form>
+  </div>
+  <div id="tarjeta" class="panel oculto" aria-live="polite"></div>
+  <div id="etiquetas" class="oculto" aria-hidden="true"></div>
+  <div id="ficha" class="panel oculto" aria-live="polite"></div>
+  <div id="nuevoObj" class="modal oculto" aria-hidden="true">
+    <form novalidate>
+      <h3>Nuevo objetivo</h3>
+      <label class="full">Qué buscas<input name="name" required autocomplete="off" placeholder="Ej. Charizard Base Set, PSA 9"></label>
+      <label>Categoría<select name="cat"><option value="pokemon">Pokémon</option><option value="dragonball">Dragon Ball</option><option value="futbol">Fútbol</option><option value="arte">Arte / láminas</option><option value="videojuegos">Videojuegos</option><option value="vhs">VHS</option><option value="otro">Otro</option></select></label>
+      <label>Tipo<select name="kind"><option>Graded</option><option>Sellado</option><option>Suelta</option><option>Lámina</option></select></label>
+      <label>Nota de gradeo (si aplica)<input name="grade" autocomplete="off" placeholder="PSA 10"></label>
+      <label>Precio objetivo ($)<input name="target" type="number" step="0.01" min="0" inputmode="decimal"></label>
+      <label class="full">Enlace de referencia (opcional)<input name="ref" type="url" autocomplete="off" placeholder="https://…"></label>
+      <div class="botones"><span class="msg" aria-live="polite"></span><button type="button" class="cancelar">Cancelar</button><button type="submit" class="primario">Añadir objetivo</button></div>
+    </form>
+  </div>
+  <div id="nuevaPieza" class="modal oculto" aria-hidden="true">
+    <form novalidate>
+      <h3>Añadir pieza</h3>
+      <label class="full">Nombre<input name="name" required autocomplete="off" placeholder="Ej. Charizard ex 199/165"></label>
+      <label data-solo="cat">Categoría<select name="cat"></select></label>
+      <label>Tipo<select name="kind"></select></label>
+      <label>Set / colección<input name="set" autocomplete="off"></label>
+      <label data-solo="graded">Nota de gradeo<input name="grade" autocomplete="off" placeholder="PSA 10"></label>
+      <label data-solo="graded">Nº de certificado<input name="cert" inputmode="numeric" autocomplete="off" placeholder="Opcional · sale en la etiqueta"></label>
+      <div class="donde"></div>
+      <label>Cantidad<input name="qty" type="number" min="1" value="1"></label>
+      <label>Pagado (unidad, $)<input name="paid" type="number" step="0.01" min="0" inputmode="decimal"></label>
+      <label class="full chk"><input name="pull" type="checkbox"> Obtenida de sobres / caja (el coste se calcula solo)</label>
+      <label>Valor actual (unidad, $)<input name="value" type="number" step="0.01" min="0" inputmode="decimal" placeholder="si lo sabes"></label>
+      <label class="full">Enlace de referencia (opcional)<input name="ref" type="url" autocomplete="off" placeholder="PriceCharting o SportsCardsPro: la revisión diaria pondrá su precio"></label>
+      <div class="botones"><span class="msg" aria-live="polite"></span><button type="button" class="cancelar">Cancelar</button><button type="submit" class="primario">Añadir pieza</button></div>
+    </form>
+  </div>
+  <button id="ant" class="flecha oculto" type="button" aria-label="Anterior">‹</button>
+  <button id="sig" class="flecha oculto" type="button" aria-label="Siguiente">›</button>
+  <button id="arr" class="flecha oculto" type="button" aria-label="Cuadro de arriba">˄</button>
+  <button id="abj" class="flecha oculto" type="button" aria-label="Cuadro de abajo">˅</button>
+  <div id="aviso" class="aviso oculto">Gírala arrastrando · tócala para entrar</div>
+  <script type="module" src="/src/habitacion.js"></script>
 </body>
 </html>

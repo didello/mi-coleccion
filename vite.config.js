@@ -29,19 +29,20 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        // La habitación (modelo, luz de la vitrina, fondo) pesa mucho para instalarla entera: se guarda al verla.
+        globIgnores: ["habitacion/**"],
         navigateFallback: "index.html",
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.includes("/habitacion/") || url.pathname.includes("/modelos/"),
+            handler: "CacheFirst",
+            options: { cacheName: "habitacion", expiration: { maxEntries: 60 } },
+          },
           {
             // Imágenes del catálogo (álbum Topps, imágenes oficiales): cambian poco.
             urlPattern: ({ url }) => url.pathname.includes("/storage/v1/object/public/catalogo/"),
             handler: "CacheFirst",
             options: { cacheName: "catalogo", expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 } },
-          },
-          {
-            // Modelos 3D (blender/): pesan más que las imágenes, se guardan al verlos la primera vez.
-            urlPattern: ({ url }) => url.pathname.endsWith(".glb"),
-            handler: "CacheFirst",
-            options: { cacheName: "modelos3d", expiration: { maxEntries: 20 } },
           },
           {
             urlPattern: ({ url }) => url.origin === "https://fonts.googleapis.com" || url.origin === "https://fonts.gstatic.com",

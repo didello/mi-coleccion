@@ -44,33 +44,3 @@ export function traseraGenerica(J) {
   if (J.codigo) { x.fillStyle = "rgba(255,255,255,.35)"; fitText(x, J.codigo, W - 50, H - 40, 300, 28, 400, "right"); }
   return c;
 }
-
-// Los lomos del modelo son tiras verticales: el dibujo horizontal se gira para que se lea de arriba abajo.
-function vertical(c) {
-  const v = document.createElement("canvas"); v.width = c.height; v.height = c.width;
-  const x = v.getContext("2d"); x.translate(v.width, 0); x.rotate(Math.PI / 2); x.drawImage(c, 0, 0);
-  return v;
-}
-
-const toURL = (canvas) => new Promise((ok) => canvas.toBlob((b) => ok(URL.createObjectURL(b)), "image/jpeg", 0.9));
-
-// J: {titulo, editora, codigo, upc, portada (url o {url}|{sheet,cell,rot}), trasera, lomo, lomoDerecho (urls de escaneos, o null)}
-export async function dressCase(mv, J) {
-  if (!mv.loaded) await new Promise((ok) => mv.addEventListener("load", ok, { once: true }));
-  const portada = typeof J.portada === "string" ? J.portada : await cardFace(J.portada, 900, 900, 0);
-  const caras = {
-    Portada: portada,
-    Trasera: J.trasera || traseraGenerica(J),
-    Lomo: J.lomo || vertical(lomoBisagra(J)),
-    LomoDerecho: J.lomoDerecho || vertical(lomoApertura(J)),
-  };
-  const urls = [];
-  for (const m of mv.model.materials) {
-    const f = caras[m.name];
-    if (!f) continue;
-    const url = typeof f === "string" ? f : await toURL(f);
-    if (typeof f !== "string") urls.push(url);
-    m.pbrMetallicRoughness.baseColorTexture.setTexture(await mv.createTexture(url));
-  }
-  setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 4000);
-}

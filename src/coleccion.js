@@ -1,5 +1,5 @@
-// Laboratorio de la habitación 3D, fase 2: la colección real dentro de la habitación.
-// Lee: con la sesión iniciada en la app (mismo origen), las piezas de Supabase; sin sesión y en desarrollo,
+// La colección dentro de la habitación.
+// Lee: con la sesión iniciada, las piezas de Supabase; sin sesión y en desarrollo,
 // la copia de migracion/importar.json. Escribe dos cosas: los objetivos nuevos del monitor derecho (guardarObjetivo)
 // y las piezas nuevas que se añaden desde su mueble (guardarPieza).
 //   · Cartas (Pokémon, Dragon Ball, Fútbol): en su marco de la pared de ladrillo, en slab si están gradeadas.
@@ -9,9 +9,9 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
-import { supabase, catalogUrl } from "../src/supabase.js";
-import { frontLabel, backLabel, cardFace, genericBack } from "../src/slab3d.js";
-import { lomoBisagra, lomoApertura, traseraGenerica } from "../src/caja3d.js";
+import { supabase, catalogUrl } from "./supabase.js";
+import { frontLabel, backLabel, cardFace, genericBack } from "./slab3d.js";
+import { lomoBisagra, lomoApertura, traseraGenerica } from "./caja3d.js";
 
 // --- Datos --------------------------------------------------------------------------------------------------
 // Sin sesión devuelve null (la habitación enseña su pantalla de acceso); con demo = true (solo en desarrollo),
@@ -19,12 +19,13 @@ import { lomoBisagra, lomoApertura, traseraGenerica } from "../src/caja3d.js";
 export async function leerColeccion(demo = false) {
   const { data: { session } } = await supabase.auth.getSession();
   if (session) {
-    const { data, error } = await supabase.from("documents").select("id,collection,data").in("collection", ["items", "media", "wishlist"]).limit(5000);
+    const { data, error } = await supabase.from("documents").select("id,collection,data").in("collection", ["items", "media", "wishlist", "meta"]).limit(5000);
     if (error) throw error;
-    const items = [], media = {}, objetivos = [];
+    const items = [], media = {}, objetivos = [], meta = {};
     for (const r of data) {
       if (r.collection === "items") items.push({ id: r.id, ...(r.data || {}) });
       else if (r.collection === "wishlist") objetivos.push({ id: r.id, ...(r.data || {}) });
+      else if (r.collection === "meta") meta[r.id] = r.data || {};
       else media[r.id] = r.data || {};
     }
     // Fotos de tus copias (carpeta privada): enlaces firmados de una hora.
@@ -35,18 +36,20 @@ export async function leerColeccion(demo = false) {
       for (const r of f || []) if (r.signedUrl) fotos.set(r.path.slice(uid.length + 1), r.signedUrl);
     }
     heredarFicha(items);
-    return { origen: "sesion", items: items.filter((i) => !i.sold && !i.pending), ventas: items.filter((i) => i.sold), objetivos, media, foto: (f) => fotos.get(f) || "" };
+    // meta/summary: fecha de la última revisión de precios; meta/settings: ajustes (coste de las cartas de sobre).
+    return { origen: "sesion", items: items.filter((i) => !i.sold && !i.pending), ventas: items.filter((i) => i.sold), objetivos, media, resumen: meta.summary || null, ajustes: meta.settings || {}, foto: (f) => fotos.get(f) || "" };
   }
   if (!demo || !import.meta.env.DEV) return null;
   const plan = await (await fetch("/migracion/importar.json")).json();
-  const items = [], media = {}, objetivos = [];
+  const items = [], media = {}, objetivos = [], meta = {};
   for (const d of plan.docs) {
+    if (d.collection === "meta") meta[d.id] = d.data;
     if (d.collection === "items") items.push({ id: d.id, ...d.data });
     else if (d.collection === "wishlist") objetivos.push({ id: d.id, ...d.data });
     else if (d.collection === "media") media[d.id] = d.data;
   }
   heredarFicha(items);
-  return { origen: "demo", items: items.filter((i) => !i.sold && !i.pending), ventas: items.filter((i) => i.sold), objetivos, media, foto: (f) => (f ? `/migracion/assets/${f}` : "") };
+  return { origen: "demo", items: items.filter((i) => !i.sold && !i.pending), ventas: items.filter((i) => i.sold), objetivos, media, resumen: meta.summary || null, ajustes: meta.settings || {}, foto: (f) => (f ? `/migracion/assets/${f}` : "") };
 }
 
 // --- Reglas de la app (copiadas de src/main.js, que no las exporta) ---------------------------------------
@@ -65,7 +68,7 @@ const platOf = (it) => {
 };
 const RACK_GROUPS = [["PS5"], ["PS4"], ["PS3"], ["PS2"], ["PSP", "VITA"], ["PS1"]];
 const MODELS_V = "15";
-const modelo = (f) => `/modelos/${f}?v=${MODELS_V}`;
+const modelo = (f) => `${import.meta.env.BASE_URL}modelos/${f}?v=${MODELS_V}`;
 const MODELS3D = [
   { re: /juke[\s-]*box|game music collection/i, src: "gameboy-jukebox.glb" },
   // La de Espeon (Day) antes que la de Umbreon (Night): las dos dicen «UPC» y «30th».
@@ -97,11 +100,13 @@ function imagen(it, D) {
 // Lo único que escribe la habitación: un objetivo nuevo desde el monitor derecho. Mismo documento que el formulario
 // de Objetivos de la app (src/main.js, «wSave») y misma forma de guardarlo que src/store.js (add → set).
 // Devuelve el objetivo con su id; sin sesión, lanza un error.
-export async function guardarObjetivo(w) {
+// Con guardar = false (modo prueba) el objetivo solo se crea en memoria.
+export async function guardarObjetivo(w, guardar = true) {
   const { data: { session } } = await supabase.auth.getSession();
-  if (!session) throw new Error("sin-sesion");
+  if (!session && guardar) throw new Error("sin-sesion");
   const id = nuevoId();
   const data = { name: w.name, cat: w.cat, kind: w.kind, grade: w.grade || "", target: w.target ?? null, ref: w.ref || "", added: new Date().toISOString().slice(0, 10) };
+  if (!guardar) return { id, ...data };
   const { error } = await supabase.from("documents").upsert({ user_id: session.user.id, collection: "wishlist", id, data }, { onConflict: "user_id,collection,id" });
   if (error) throw error;
   return { id, ...data };
@@ -132,15 +137,17 @@ function heredarFicha(items) {
 
 // Pieza nueva desde su mueble («+ Añadir pieza aquí»): el mismo documento que el formulario «Añadir» de la app
 // (src/main.js, «addSave»), guardado como src/store.js (add → set). Ocupa el primer hueco libre de su mueble.
-export async function guardarPieza(p) {
+// Con guardar = false (modo prueba) la pieza solo se crea en memoria.
+export async function guardarPieza(p, guardar = true) {
   const { data: { session } } = await supabase.auth.getSession();
-  if (!session) throw new Error("sin-sesion");
+  if (!session && guardar) throw new Error("sin-sesion");
   const id = nuevoId(), hoy = new Date().toISOString().slice(0, 10);
   const data = { name: p.name, cat: p.cat, kind: p.kind, set: p.set || "", grade: p.grade || "", cert: p.cert || "", qty: Math.max(1, p.qty || 1),
     paid: p.paid ?? null, value: p.value ?? null, source: p.source || "manual",
     sourceName: p.sourceName || (p.value == null ? "Pendiente de buscar referencia" : "Valor puesto a mano"),
     ref: p.ref || "", history: p.history || (p.value == null ? [] : [{ d: hoy, v: p.value }]), added: hoy, updated: hoy };
   if (p.pull) { data.paidMode = "pull"; data.paid = null; }
+  if (!guardar) return { id, ...data };
   const { error } = await supabase.from("documents").upsert({ user_id: session.user.id, collection: "items", id, data }, { onConflict: "user_id,collection,id" });
   if (error) throw error;
   return { id, ...data };
@@ -153,7 +160,7 @@ export function destino(it) {
   return "marco_" + it.cat;
 }
 
-// Miniatura de la pieza para las listas del ordenador (lab/pantallas.js): su imagen entera (sin recortar)
+// Miniatura de la pieza para las listas del ordenador (src/pantallas.js): su imagen entera (sin recortar)
 // centrada en un lienzo cuadrado transparente. Se guarda por pieza; null si no hay imagen o no carga.
 const miniaturas = new Map();
 export function miniatura(it, D, lado = 160) {
@@ -316,6 +323,7 @@ async function colgar(grupo, it, l) {
   const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace;
   const sombra = new THREE.Mesh(new THREE.PlaneGeometry(l.ancho * 256 / 176, l.alto * 320 / 240), new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, toneMapped: false }));
   sombra.position.set(0.006, -0.014, -0.0035);
+  sombra.userData.sombra = true;   // la ficha (src/ficha.js) no la lleva al visor
   const g = new THREE.Group();
   g.add(sombra, papel, funda);
   g.position.set(l.pos[0], l.pos[1], l.pos[2] + 0.0045);
@@ -532,6 +540,30 @@ export async function guardarHuecos(cambios, guardar = true) {
   const r = await Promise.all(cambios.map((c) => supabase.rpc("doc_merge", { p_collection: "items", p_id: c.it.id, p_patch: { slot: c.slot } })));
   const e = r.find((x) => x.error);
   if (e) throw e.error;
+}
+
+// Cambia campos de una pieza (como db.doc("items/…").update de la app) y guarda un documento de meta (ajustes).
+export async function cambiarPieza(id, patch) {
+  const { error } = await supabase.rpc("doc_merge", { p_collection: "items", p_id: id, p_patch: patch });
+  if (error) throw error;
+}
+// Borra un documento (un objetivo quitado, o la pieza al deshacer «Ya lo tengo») y vuelve a poner uno con su id
+// (el objetivo al deshacer), como db.doc(…).delete() y .set() de la app.
+export async function quitarDoc(coleccion, id) {
+  const { error } = await supabase.from("documents").delete().eq("collection", coleccion).eq("id", id);
+  if (error) throw error;
+}
+export async function ponerDoc(coleccion, id, data) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error("sin-sesion");
+  const { error } = await supabase.from("documents").upsert({ user_id: session.user.id, collection: coleccion, id, data }, { onConflict: "user_id,collection,id" });
+  if (error) throw error;
+}
+export async function guardarMeta(id, data) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error("sin-sesion");
+  const { error } = await supabase.from("documents").upsert({ user_id: session.user.id, collection: "meta", id, data }, { onConflict: "user_id,collection,id" });
+  if (error) throw error;
 }
 
 // Juego de pie mirando a +z: caja de PS1 en 3D o una caja genérica con su portada.

@@ -29,6 +29,12 @@
       "port": 5173
     },
     {
+      "name": "web-publicada",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["vite", "preview", "--base", "/mi-coleccion/", "--port", "4173", "--strictPort"],
+      "port": 4173
+    },
+    {
       "name": "visor-3d",
       "runtimeExecutable": "node",
       "runtimeArgs": [

@@ -1,6 +1,6 @@
 // Acceso propio de la habitación: entrar, crear cuenta, recuperar la contraseña y poner una nueva (al volver del
-// enlace del correo), con la misma cuenta de Supabase que la app. La habitación sigue girando detrás.
-import { supabase } from "../src/supabase.js";
+// enlace del correo), con la cuenta de Supabase. La habitación sigue girando detrás.
+import { supabase } from "./supabase.js";
 
 const $ = (id) => document.getElementById(id);
 const MSG = {

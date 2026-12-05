@@ -1,4 +1,5 @@
-// Laboratorio de la habitación 3D (rama habitacion-3d). Fase 1: la habitación vacía.
+// Mi Colección: la habitación 3D. Es la web entera (index.html): la colección vive en sus muebles y los dos
+// monitores del escritorio hacen de ordenador (Resumen, Colección, Evolución, Ventas y Objetivos).
 // De lejos se ve como un bloque que da vueltas completas despacio; la pared que queda entre la cámara y la
 // habitación se vuelve de cristal para que siempre se vea lo de dentro. Al tocarlo, la cámara entra por
 // el lado más cercano y dentro se puede girar de esquina a esquina (~90°) y acercar. La habitación (blender/habitacion/modelo.py) trae la luz
@@ -7,11 +8,13 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { abrirMovil, cerrarMovil, repintarMovil, movilAbierto, esMovil } from "./pantallas-movil.js";
-import { leerColeccion, montarColeccion, cajaVacio, miniatura, guardarObjetivo, guardarPieza, destino, gemela, huecoEn, cambioDeHueco, guardarHuecos } from "./coleccion.js";
-import { montarPantallas, repintarPantallas } from "./pantallas.js";
+import { leerColeccion, montarColeccion, cajaVacio, miniatura, guardarObjetivo, guardarPieza, destino, gemela, huecoEn, cambioDeHueco, guardarHuecos, cambiarPieza, guardarMeta, quitarDoc, ponerDoc } from "./coleccion.js";
+import { montarPantallas, repintarPantallas, ebayUrl, refUrl } from "./pantallas.js";
 import { iniciarAcceso } from "./acceso.js";
+import { registerSW } from "virtual:pwa-register";
+import { abrirFichaPieza, fichaAbierta, cerrarFicha } from "./ficha.js";
 
-const MODELO = "/lab/habitacion.glb";
+const MODELO = import.meta.env.BASE_URL + "habitacion/habitacion.glb";
 const CENTRO = new THREE.Vector3(0, 0.95, 0);
 const RADIO = 3.0;                       // radio aproximado de la habitación (m)
 const AZ_MIN = 0.06, AZ_MAX = Math.PI / 2 - 0.06;   // de la pared de ladrillo a la de la ventana
@@ -102,7 +105,7 @@ function ponerLed(hex, guardar = true) {
   for (const l of LED.luces) { l.color.copy(LED.color); l.intensity = hex === "#000000" ? 0 : 0.06; l.visible = !LIGERO && hex !== "#000000"; }
 }
 function prepararVitrina(malla) {
-  const t = new THREE.TextureLoader().load("/lab/habitacion-vitrina-led.png");
+  const t = new THREE.TextureLoader().load(import.meta.env.BASE_URL + "habitacion/habitacion-vitrina-led.png");
   t.flipY = false;
   t.colorSpace = THREE.SRGBColorSpace;
   const m = malla.material;
@@ -364,7 +367,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
 // --- Fase 3: muebles y piezas ----------------------------------------------------------------------------
 // Dentro de la habitación, tocar un mueble acerca la cámara de frente a él: arriba sale su resumen (piezas,
 // valor y ganancia) y debajo de cada pieza su precio. Tocar una pieza la acerca y saca su tarjeta rápida,
-// con «Ver ficha» para abrir su ficha en la app. «Atrás» (botón, Esc o el atrás del navegador) deshace paso a paso.
+// con «Ver ficha» para abrir su ficha completa. «Atrás» (botón, Esc o el atrás del navegador) deshace paso a paso.
 const fmt = (n) => (n == null || isNaN(n) ? "—" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }));
 const fmt0 = (n) => (n == null || isNaN(n) ? "—" : "$" + Math.round(n).toLocaleString("en-US"));
 const pct = (n) => (n == null || !isFinite(n) ? "" : (n >= 0 ? "+" : "−") + Math.abs(n * 100).toFixed(Math.abs(n) < 0.1 ? 1 : 0) + "%");
@@ -424,7 +427,7 @@ function prepararMuebles(raiz, piezas, cajaVacio, pantallas = []) {
     caja.expandByScalar(0.05);
     MUEBLES.push({ id: "lamina", nombre: "Lámina · " + (lam[0].it.name || "").replace(/^láminas*/i, ""), caja, normal: new THREE.Vector3(0, 0, 1), piezas: lam });
   }
-  // El escritorio: sus dos monitores son un ordenador (lab/pantallas.js). Cada pantalla se toca como una pieza.
+  // El escritorio: sus dos monitores son un ordenador (src/pantallas.js). Cada pantalla se toca como una pieza.
   if (pantallas.length) {
     const caja = new THREE.Box3();
     pantallas.forEach((p) => caja.expandByObject(p.obj));
@@ -599,7 +602,7 @@ function moverEtiquetas() {
   }
 }
 // Vista de ordenador: la pantalla de frente llenando la ventana (con un margen arriba y abajo para el botón de
-// volver y para que se vea el marco del monitor). Se toca dentro: pestañas y «Abrir en la app».
+// volver y para que se vea el marco del monitor). Se toca dentro: pestañas, listas y botones.
 function encuadrePantalla(obj) {
   const c = obj.getWorldPosition(new THREE.Vector3()), n = obj.getWorldDirection(new THREE.Vector3());
   const g = obj.geometry.parameters, vfov = THREE.MathUtils.degToRad(camara.fov), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camara.aspect);
@@ -612,24 +615,190 @@ function uvPantalla(x, y) {
   const hit = rayo.intersectObject(piezaSel.obj, false)[0];
   return hit ? hit.uv : null;
 }
+// Buscador de la pestaña Colección: una barra con su campo de texto en la habitación (escribir en la pantalla 3D
+// sería incómodo); lo que se escribe filtra la lista del monitor al momento. Intro, Esc o tocar fuera la cierran.
+const buscador = $("buscador"), campoBuscar = buscador.querySelector("input");
+let pcBuscando = null;
+function guardarEstadoPc(pc) {
+  const p = MUEBLES.flatMap((m) => m.piezas).find((q) => q.it.pc === pc);
+  if (!p) return;
+  const est = JSON.parse(sessionStorage.getItem("hab-pc") || "{}");
+  est[p.it.pantalla] = pc.estado();
+  sessionStorage.setItem("hab-pc", JSON.stringify(est));
+}
+function abrirBuscador(pc, letra = "") {
+  pcBuscando = pc;
+  pc.col.escribiendo = true;
+  campoBuscar.value = pc.col.q + letra;
+  if (letra) campoBuscar.dispatchEvent(new Event("input"));
+  buscador.classList.remove("oculto");
+  campoBuscar.focus();
+  pc.pintar();
+}
+function cerrarBuscador() {
+  if (!pcBuscando) return;
+  const pc = pcBuscando;
+  pcBuscando = null;
+  pc.col.escribiendo = false;
+  buscador.classList.add("oculto");
+  campoBuscar.blur();
+  pc.pintar();
+  guardarEstadoPc(pc);
+}
+campoBuscar.addEventListener("input", () => { if (!pcBuscando) return; pcBuscando.col.q = campoBuscar.value; pcBuscando.col.pag = 0; pcBuscando.pintar(); });
+campoBuscar.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cerrarBuscador(); }
+});
+buscador.querySelector(".b-borrar").addEventListener("pointerdown", (e) => { e.preventDefault(); campoBuscar.value = ""; campoBuscar.dispatchEvent(new Event("input")); });
+campoBuscar.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== campoBuscar) cerrarBuscador(); }, 150));
+// Deshacer una venta (pestaña Ventas): la pieza vuelve a la colección y a su mueble (como la app: sold = null).
+async function deshacerVenta(id, pc) {
+  const it = DATOS && (DATOS.ventas || []).find((i) => i.id === id);
+  if (!it) return;
+  try {
+    if (guardarDatos()) await cambiarPieza(id, { sold: null });
+    DATOS.ventas.splice(DATOS.ventas.indexOf(it), 1);
+    delete it.sold;
+    DATOS.items.push(it);
+    if (pc) pc.ven.confirmar = null;
+    await remontar();
+    avisoBreve(`«${it.name}» vuelve a tu colección${guardarDatos() ? "" : " (prueba: no se ha guardado)"}`);
+  } catch (e) { console.error(e); avisoBreve("No se pudo deshacer la venta. Inténtalo otra vez."); }
+}
+// Aviso corto abajo (lo que la app enseñaba en su «toast»).
+let tAviso = 0;
+function avisoBreve(t, accion) {
+  const el = $("avisoBreve");
+  el.textContent = t;
+  if (accion) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = accion.texto;
+    b.addEventListener("click", () => { el.classList.add("oculto"); accion.hacer(); });
+    el.append(b);
+  }
+  el.classList.remove("oculto");
+  clearTimeout(tAviso); tAviso = setTimeout(() => el.classList.add("oculto"), accion ? 7000 : 3200);
+}
+// --- Objetivos (monitor derecho), como la lista de la app ---------------------------------------------------
+const prueba = () => (guardarDatos() ? "" : " (prueba: no se ha guardado)");
+const objetivoDe = (id) => DATOS && (DATOS.objetivos || []).find((w) => w.id === id);
+function abrirFuera(url) { if (url) window.open(url, "_blank", "noopener"); }
+// «Quitar»: borra el objetivo (ya confirmado en la pantalla).
+async function quitarObjetivo(id, pc) {
+  const w = objetivoDe(id);
+  if (!w) return;
+  try {
+    if (guardarDatos()) await quitarDoc("wishlist", id);
+    DATOS.objetivos.splice(DATOS.objetivos.indexOf(w), 1);
+    if (pc) pc.obj.confirmar = null;
+    repintarPantallas(); repintarMovil();
+    avisoBreve("Quitado de tus objetivos" + prueba());
+  } catch (e) { console.error(e); avisoBreve("No se pudo quitar. Inténtalo otra vez."); }
+}
+// «Ya lo tengo»: el objetivo pasa a la colección como pieza nueva sin precio (igual que la app) y sale de la lista.
+// El aviso trae «Deshacer»: vuelve el objetivo y se borra la pieza.
+const CATS_PIEZA = ["pokemon", "dragonball", "futbol", "arte", "videojuegos", "vhs", "otro"];
+async function yaLoTengo(id) {
+  const w = objetivoDe(id);
+  if (!w) return;
+  const g = guardarDatos();
+  let pieza;
+  try { pieza = await guardarPieza({ name: w.name, cat: CATS_PIEZA.includes(w.cat) ? w.cat : "otro", kind: w.kind || "Suelta", grade: w.grade || "", ref: w.ref || "" }, g); }
+  catch (e) { console.error(e); avisoBreve("No se pudo pasar a tu colección. Inténtalo otra vez."); return; }
+  try { if (g) await quitarDoc("wishlist", id); } catch (e) { console.error(e); }
+  DATOS.objetivos.splice(DATOS.objetivos.indexOf(w), 1);
+  DATOS.items.push(pieza);
+  await remontar();
+  avisoBreve(`«${w.name}» ya está en tu colección. Pon cuánto pagaste en su ficha.${prueba()}`, { texto: "Deshacer", hacer: () => deshacerTengo(w, pieza) });
+}
+async function deshacerTengo(w, pieza) {
+  try {
+    if (guardarDatos()) { const { id, ...data } = w; await ponerDoc("wishlist", id, data); await quitarDoc("items", pieza.id); }
+    const i = DATOS.items.indexOf(pieza); if (i >= 0) DATOS.items.splice(i, 1);
+    DATOS.objetivos.push(w);
+    await remontar();
+    avisoBreve("Vuelve a estar en tus objetivos" + prueba());
+  } catch (e) { console.error(e); avisoBreve("No se pudo deshacer."); }
+}
+// Cartas de sobre: el porcentaje del precio raw que cuenta como coste (meta/settings.pullPct, como la app).
+const ajustePull = $("ajustePull"), campoPull = ajustePull.querySelector("input");
+let pcPull = null;
+function abrirAjustePull(pc) {
+  pcPull = pc; if (pc) { pc.pullEditando = true; pc.pintar(); }
+  const v = DATOS.ajustes && typeof DATOS.ajustes.pullPct === "number" ? DATOS.ajustes.pullPct : 0.5;
+  campoPull.value = Math.round(v * 100);
+  ajustePull.classList.remove("oculto");
+  campoPull.focus(); campoPull.select();
+}
+function cerrarAjustePull() {
+  ajustePull.classList.add("oculto");
+  if (pcPull) { pcPull.pullEditando = false; pcPull.pintar(); pcPull = null; }
+}
+async function guardarPull(v) {
+  if (isNaN(v) || v < 0 || v > 100) { avisoBreve("Pon un porcentaje entre 0 y 100"); return false; }
+  const ajustes = { ...(DATOS.ajustes || {}), pullPct: v / 100 };
+  try {
+    if (guardarDatos()) await guardarMeta("settings", ajustes);
+    DATOS.ajustes = ajustes;
+    repintarPantallas(); repintarMovil();
+    avisoBreve(`Nuevas cartas de sobre: coste al ${v}% del raw${guardarDatos() ? "" : " (prueba: no se ha guardado)"}`);
+    costesSobre();
+    return true;
+  } catch (e) { console.error(e); avisoBreve("No se pudo guardar el porcentaje."); return false; }
+}
+ajustePull.addEventListener("submit", async (e) => { e.preventDefault(); if (await guardarPull(parseFloat(campoPull.value))) cerrarAjustePull(); });
+ajustePull.querySelector(".cancelar").addEventListener("click", cerrarAjustePull);
+campoPull.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cerrarAjustePull(); } });
+// Coste de las cartas de sobre que aún no lo tienen: el porcentaje del precio raw del día en que lo hay (lo hacía la
+// app al abrirse, src/main.js ensurePullCosts; la revisión diaria no lo hace). Queda fijo. En desarrollo no escribe
+// en la base de datos sola: solo dice en la consola qué guardaría.
+const sobreOcupadas = new Set();
+async function costesSobre() {
+  if (!DATOS || DATOS.origen !== "sesion") return;
+  const pc = DATOS.ajustes && typeof DATOS.ajustes.pullPct === "number" ? DATOS.ajustes.pullPct : 0.5, hoy = new Date().toISOString().slice(0, 10);
+  for (const it of DATOS.items) {
+    if (it.paidMode !== "pull" || it.paid != null || it.pending || sobreOcupadas.has(it.id)) continue;
+    const m = (DATOS.media[it.id] || {}).market || {};
+    const raw = m.raw != null ? m.raw : it.kind !== "Graded" && it.kind !== "Sellado" && (it.source === "guia" || it.source === "ebay") ? it.value : null;
+    if (raw == null) continue;
+    const patch = { paid: Math.round(raw * pc * 100) / 100, paidNote: `Coste estimado: ${Math.round(pc * 100)}% de $${Number(raw).toLocaleString("en-US", { minimumFractionDigits: raw % 1 ? 2 : 0, maximumFractionDigits: 2 })} (precio raw del ${new Date(hoy + "T12:00:00").toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })})` };
+    if (import.meta.env.DEV || !guardarDatos()) { console.info("[cartas de sobre] guardaría", it.name, patch); continue; }
+    sobreOcupadas.add(it.id);
+    try { await cambiarPieza(it.id, patch); Object.assign(it, patch); } catch (e) { console.error(e); } finally { sobreOcupadas.delete(it.id); }
+  }
+}
 function tocarPantalla(x, y) {
   const uv = uvPantalla(x, y), pc = piezaSel.it.pc;
   if (!uv) return history.back();   // fuera de la pantalla: volver al escritorio
   const z = pc.zona(uv);
   if (!z) return;
-  // Pestaña, periodo o categoría: se apunta cómo queda cada monitor para encontrarlo igual al volver de la app.
+  // Pestaña, periodo o categoría: se apunta cómo queda cada monitor para encontrarlo igual al volver.
   if (pc.accion(z)) {
     const est = JSON.parse(sessionStorage.getItem("hab-pc") || "{}");
     est[piezaSel.it.pantalla] = pc.estado();
     sessionStorage.setItem("hab-pc", JSON.stringify(est));
   } else if (z.nuevo) {
     abrirNuevoObjetivo();
-  } else if (z.abrir) {
-    abrirApp(pc.url());
+  } else if (z.ficha) {
+    const it = DATOS && DATOS.items.find((i) => i.id === z.ficha);
+    if (it) { cerrarBuscador(); fichaDe(it, "Volver a la lista"); }
+  } else if (z.buscar) {
+    abrirBuscador(pc);
+  } else if (z.deshacer) {
+    deshacerVenta(z.deshacer, pc);
+  } else if (z.pull) {
+    abrirAjustePull(pc);
+  } else if (z.ebay) {
+    abrirFuera(objetivoDe(z.ebay) && ebayUrl(objetivoDe(z.ebay)));
+  } else if (z.wref) {
+    abrirFuera(objetivoDe(z.wref) && refUrl(objetivoDe(z.wref)));
+  } else if (z.tengo) {
+    yaLoTengo(z.tengo);
+  } else if (z.wsi) {
+    quitarObjetivo(z.wsi, pc);
   }
 }
-// Objetivo nuevo desde el monitor derecho: ventana con los mismos campos que en la app. Al guardarlo aparece en
-// las dos pantallas (y en la app, que lo recibe en tiempo real).
+// Objetivo nuevo desde el monitor derecho. Al guardarlo aparece en el monitor (y en el móvil).
 const nuevoObj = $("nuevoObj"), fObj = nuevoObj.querySelector("form"), msgObj = nuevoObj.querySelector(".msg");
 const formAbierto = () => !!document.querySelector(".modal:not(.oculto)");
 function abrirNuevoObjetivo() {
@@ -647,12 +816,13 @@ fObj.addEventListener("submit", async (e) => {
   const t = parseFloat(fObj.target.value), boton = fObj.querySelector(".primario");
   boton.disabled = true; msgObj.textContent = "";
   try {
-    const w = await guardarObjetivo({ name, cat: fObj.cat.value, kind: fObj.kind.value, grade: fObj.grade.value.trim(), target: isNaN(t) ? null : t, ref: fObj.ref.value.trim() });
+    const w = await guardarObjetivo({ name, cat: fObj.cat.value, kind: fObj.kind.value, grade: fObj.grade.value.trim(), target: isNaN(t) ? null : t, ref: fObj.ref.value.trim() }, guardarDatos());
     (DATOS.objetivos = DATOS.objetivos || []).push(w);
     repintarPantallas(); repintarMovil();
     cerrarNuevoObjetivo();
+    avisoBreve("Añadido a tus objetivos" + prueba());
   } catch (err) {
-    msgObj.textContent = err.message === "sin-sesion" ? "Inicia sesión en la app para guardar objetivos" : "No se pudo guardar. Inténtalo otra vez.";
+    msgObj.textContent = err.message === "sin-sesion" ? "Inicia sesión para guardar objetivos" : "No se pudo guardar. Inténtalo otra vez.";
   } finally { boton.disabled = false; }
 });
 
@@ -716,12 +886,12 @@ fPz.addEventListener("submit", async (e) => {
   const boton = fPz.querySelector(".primario");
   boton.disabled = true; msgPz.textContent = "";
   try {
-    const it = await guardarPieza(p);
+    const it = await guardarPieza(p, guardarDatos());
     cerrarNuevaPieza();
     await ponerPieza(it);
   } catch (err) {
     console.error(err);
-    msgPz.textContent = err.message === "sin-sesion" ? "Inicia sesión en la app para añadir piezas" : "No se pudo guardar. Inténtalo otra vez.";
+    msgPz.textContent = err.message === "sin-sesion" ? "Inicia sesión para añadir piezas" : "No se pudo guardar. Inténtalo otra vez.";
   } finally { boton.disabled = false; }
 });
 // Móvil: las cajas (ETB, UPC) llevan una capa de barniz (clearcoat) que duplica los reflejos que calcula la GPU en
@@ -745,9 +915,11 @@ function cargarColeccion(demo = false) {
         aligerar(res.grupo);
         DATOS = D; grupoCol = res.grupo;
         prepararMuebles(RAIZ, res.piezas, cajaVacio, montarPantallas(escena, D, JSON.parse(sessionStorage.getItem("hab-pc") || "{}"), miniatura));
-        restaurar();
+        avisoEbay();
+        costesSobre();
         estado.textContent = (D.origen === "sesion" ? "Tu colección" : "Copia de prueba") + " · " + D.items.length + " piezas";
         $("salirCuenta").hidden = D.origen !== "sesion";
+        $("exportar").hidden = false;
       });
     })
     .catch((e) => { console.error(e); cargada = false; estado.textContent = "No se ha podido cargar la colección"; });
@@ -778,16 +950,74 @@ async function remontar() {
   flechas();
   $("estado").textContent = (DATOS.origen === "sesion" ? "Tu colección" : "Copia de prueba") + " · " + DATOS.items.length + " piezas";
   repintarPantallas(); repintarMovil();
+  avisoEbay();
+  costesSobre();
 }
 
-// Monitor en el móvil: su contenido a pantalla completa y en vertical (lab/pantallas-movil.js).
+// --- Aviso de eBay: desde el día 1 de cada mes, las piezas con precio de ventas de eBay puesto a mano en un mes
+// anterior (como la app, src/main.js renderEbayDue). Tocando una se abre su ficha para ponerle el precio nuevo.
+function ebayPuestoEl(it) {
+  if (it.valueDate) return it.valueDate;
+  const h = (it.history || []).filter((p) => p.v != null).sort((a, b) => (a.d < b.d ? -1 : 1));
+  let i = h.length - 1;
+  while (i > 0 && h[i - 1].v === it.value) i--;
+  return h.length ? h[i].d : "";
+}
+function avisoEbay() {
+  const el = $("avisoEbay");
+  if (!DATOS) { el.hidden = true; return; }
+  const mes = new Date().toISOString().slice(0, 7) + "-01";
+  const toca = DATOS.items.filter((it) => it.source === "ebay" && !it.pending && ebayPuestoEl(it) < mes);
+  el.hidden = !toca.length;
+  if (!toca.length) return;
+  el.innerHTML = `<button type="button" class="ae-cab">Toca repasar los precios de eBay de este mes · ${toca.length} pieza${toca.length > 1 ? "s" : ""} <span>▾</span></button>
+    <div class="ae-lista">${toca.map((it) => `<button type="button" data-ebay="${esc(it.id)}">${esc(it.name)}</button>`).join("")}
+    <small>Mira las ventas cerradas y pon el valor a mano en su ficha.</small></div>`;
+}
+$("avisoEbay").addEventListener("click", (e) => {
+  const el = $("avisoEbay");
+  if (e.target.closest(".ae-cab")) { el.classList.toggle("abierto"); return; }
+  const b = e.target.closest("[data-ebay]");
+  if (!b || !DATOS) return;
+  const it = DATOS.items.find((x) => x.id === b.dataset.ebay);
+  el.classList.remove("abierto");
+  if (it) fichaDe(it);
+});
+
+// --- Exportar: la colección en CSV (como el botón «Exportar» de la app), con el historial de precios y las ventas.
+$("exportar").addEventListener("click", () => {
+  if (!DATOS) return;
+  const CAT = { pokemon: "Pokémon", dragonball: "Dragon Ball", futbol: "Fútbol", arte: "Arte", videojuegos: "Videojuegos", vhs: "VHS", otro: "Otro" };
+  const FUENTE = { guia: "Guía de precios", ebay: "Ventas eBay", manual: "Sin comparables", revisar: "Revisar versión" };
+  const q = (v) => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const cols = ["Nombre", "Categoría", "Tipo", "Set", "Código", "Nota", "Cert", "Cantidad", "Pagado unidad", "Valor unidad", "Pagado total", "Valor total", "Ganancia", "Ganancia %", "Fuente", "Referencia", "Revisado"];
+  const filas = [...DATOS.items].sort((a, b) => (b.value || 0) * (b.qty || 1) - (a.value || 0) * (a.qty || 1)).map((it) => {
+    const n = it.qty || 1, pl = it.value != null && it.paid != null ? (it.value - it.paid) * n : null;
+    return [it.name, CAT[it.cat], it.kind, it.set, it.code, it.grade, it.cert, n, it.paid, it.value, it.paid != null ? +(it.paid * n).toFixed(2) : "", it.value != null ? +(it.value * n).toFixed(2) : "",
+      pl != null ? +pl.toFixed(2) : "", pl != null && it.paid ? +((pl / (it.paid * n)) * 100).toFixed(1) : "", FUENTE[it.source] || "", it.ref, it.updated].map(q).join(",");
+  });
+  const ventas = (DATOS.ventas || []).length ? ["", "Ventas,Fecha,Cantidad,Importe,Coste", ...[...DATOS.ventas].sort((a, b) => (a.sold.d < b.sold.d ? 1 : -1))
+    .map((it) => [q(it.name), it.sold.d, it.qty || 1, it.sold.price, it.paid == null ? "" : +(it.paid * (it.qty || 1)).toFixed(2)].join(","))] : [];
+  const historial = ["", "Historial,Fecha,Valor unidad", ...DATOS.items.flatMap((it) => (it.history || []).map((p) => [q(it.name), p.d, p.v].join(",")))];
+  const csv = "\ufeff" + [cols.join(","), ...filas, ...historial, ...ventas].join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `mi-coleccion-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+// Monitor en el móvil: su contenido a pantalla completa y en vertical (src/pantallas-movil.js).
 function abrirPcMovil(p) {
   const izq = actual.piezas.find((q) => q.it.pantalla === "izquierda").it;
   abrirMovil({
     pc: izq.pc, D: DATOS, miniatura,
     tab: p.it.pantalla === "derecha" ? "objetivos" : izq.pc.tab,
     alCambiar() { const e = JSON.parse(sessionStorage.getItem("hab-pc") || "{}"); e.izquierda = izq.pc.estado(); sessionStorage.setItem("hab-pc", JSON.stringify(e)); },
-    abrirApp, nuevoObjetivo: abrirNuevoObjetivo, volver: () => history.back(),
+    nuevoObjetivo: abrirNuevoObjetivo, volver: () => history.back(),
+    abrirFicha: (id) => { const it = DATOS.items.find((i) => i.id === id); if (it) fichaDe(it, "Volver a la lista"); },
+    deshacerVenta: (id) => deshacerVenta(id), ajustePull: () => abrirAjustePull(null),
+    objetivo: (a, id) => { const w = objetivoDe(id); if (a === "ebay") abrirFuera(w && ebayUrl(w)); else if (a === "wref") abrirFuera(w && refUrl(w)); else if (a === "tengo") yaLoTengo(id); else if (a === "wsi") quitarObjetivo(id); },
   });
   flechas();
 }
@@ -804,7 +1034,7 @@ function abrirFicha(p) {
       <div><span>Ganancia</span><b class="${pl == null ? "" : pl >= 0 ? "pos" : "neg"}">${pl == null ? "—" : (pl >= 0 ? "+" : "−") + fmt(Math.abs(pl))}</b></div>
       <div><span>30 días</span><b class="${t30 == null ? "" : t30 >= 0 ? "pos" : "neg"}">${t30 == null ? "—" : (t30 >= 0 ? "▲ " : "▼ ") + pct(t30)}</b></div>
     </div>
-    <a class="f-ver" href="/?pieza=${encodeURIComponent(it.id)}&desde=habitacion">Ver ficha</a>`;
+    <a class="f-ver" href="#">Ver ficha</a>`;
   ficha.classList.remove("oculto");
 }
 
@@ -989,6 +1219,7 @@ btnAbj.addEventListener("click", () => irVertical(1));
 function retroceder() {
   const nivel = pila.pop();
   if (nivel === "pieza") {
+    cerrarBuscador(); cerrarAjustePull();
     ficha.classList.add("oculto");
     if (piezaSel && piezaSel.it.pc) { piezaSel.it.pc.sobre(null); renderer.domElement.style.cursor = ""; }
     if (piezaSel && (piezaSel.it.pc || esMovil())) resumen(actual);
@@ -996,7 +1227,7 @@ function retroceder() {
     piezaSel = null;
     modo = "volando";
     flechas();
-    volar(vueltaMueble.pos, vueltaMueble.target, 700, () => { modo = "mueble"; textoAtras(); flechas(); });
+    volar(vueltaMueble.pos, vueltaMueble.target, 700, () => { modo = "mueble"; textoAtras(); resumen(actual); flechas(); });   // resumen: por si la pieza se ha vendido o borrado
   } else if (nivel === "mueble") {
     tarjeta.classList.add("oculto");
     etiquetas.classList.add("oculto");
@@ -1014,61 +1245,62 @@ function retroceder() {
     alejar();
   }
 }
-// «Ver ficha» sale a la app; al volver con su «Volver» (o el atrás), la página se recarga: se apunta dónde
-// estábamos y se vuelve directamente a esa pieza, sin pasar por el cubo.
+// «Ver ficha» abre la ficha completa (verFicha, src/ficha.js).
 ficha.addEventListener("click", (e) => {
   const a = e.target.closest(".f-ver");
-  if (a && piezaSel) { e.preventDefault(); abrirApp(a.getAttribute("href")); }
+  if (a && piezaSel) { e.preventDefault(); verFicha(piezaSel); }
 });
-// La app (la ficha de una pieza o una pestaña) se abre encima de la habitación, en un iframe, sin salir de ella:
-// su «Volver» la cierra (src/main.js, volverHabitacion) y se sigue en la misma pieza, sin recargar nada.
-// El atrás del navegador también la cierra.
-let appMarco = null;
-function abrirApp(url) {
-  if (appMarco) return;
-  appMarco = document.createElement("iframe");
-  appMarco.id = "app";
-  appMarco.title = "Mi Colección";
-  // Con la copia de prueba (desarrollo, sin sesión), la app también en su modo de prueba (src/dev-demo.js).
-  appMarco.src = url + (DATOS && DATOS.origen === "demo" ? "&demo" : "");
-  document.body.append(appMarco);
-  appMarco.addEventListener("load", () => appMarco && appMarco.focus());
-  history.pushState({ hab: pila.length, app: true }, "");
+// Ficha completa de la pieza (src/ficha.js): la pieza sale de la balda a su visor 3D, con su panel al lado. La
+// habitación se queda desenfocada detrás y sin dibujarse. Es un paso más en el historial: el atrás la cierra.
+function rectPantalla(obj) {
+  const b = new THREE.Box3().setFromObject(obj);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    const v = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(camara);
+    const x = ((v.x + 1) / 2) * innerWidth, y = ((1 - v.y) / 2) * innerHeight;
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
-function cerrarApp() {
-  if (!appMarco) return;
-  appMarco.remove();
-  appMarco = null;
-  renderer.domElement.focus?.();
+// Se escribe en la base de datos solo con sesión y fuera del modo prueba (__labSinGuardar, en desarrollo).
+const guardarDatos = () => !!DATOS && DATOS.origen === "sesion" && !(import.meta.env.DEV && window.__labSinGuardar);
+// La ficha de cualquier pieza sin ir hasta ella (desde un aviso o una lista): se abre encima de lo que se esté viendo.
+function fichaDe(it, textoCerrar = "Cerrar") {
+  const q = MUEBLES.flatMap((m) => m.piezas).find((x) => x.it === it);
+  if (q) verFicha(q, true, textoCerrar);
 }
-addEventListener("message", (e) => {
-  if (e.origin === location.origin && e.data && e.data.hab === "cerrar" && appMarco) history.back();
-});
-function restaurar() {
-  const r = JSON.parse(sessionStorage.getItem("hab-volver") || "null");
-  sessionStorage.removeItem("hab-volver");
-  if (!r || !history.state || history.state.hab !== 3 || modo !== "lejos") return;
-  const m = MUEBLES.find((x) => x.id === r.mueble), p = m && m.piezas.find((x) => x.it.id === r.pieza);
-  if (!p) return;
-  // Dentro de la habitación, sin animación, y de ahí al mueble y a la pieza (las entradas del historial ya existen).
-  const centro = (AZ_MIN + AZ_MAX) / 2;
-  esf.set(cerca(), POLAR_CERCA, centro);
-  colocar();
-  controles.target.copy(CENTRO);
-  controles.maxDistance = lejos() * 0.8;
-  aviso.classList.add("oculto");
-  salir.classList.remove("oculto");
-  modo = "dentro";
-  abrir("dentro", false);
-  irMueble(m, false, 1);
-  const seguir = () => (modo === "mueble" ? irPieza(p, false, 1) : requestAnimationFrame(seguir));
-  seguir();
+let saltarPop = false;   // el próximo «atrás» solo quita la ficha (abierta desde un aviso o una lista)
+function verFicha(p, suelta = false, textoCerrar) {
+  if (fichaAbierta()) return;
+  document.body.classList.add("con-ficha");
+  history.pushState({ hab: pila.length, ficha: true }, "");
+  abrirFichaPieza({
+    it: p.it, obj: p.obj, desde: rectPantalla(p.obj), D: DATOS,
+    guardar: guardarDatos(),
+    salir: () => history.back(), textoCerrar,
+    alCerrar: () => document.body.classList.remove("con-ficha"),
+    alCambiar: async (tipo) => {
+      await remontar();
+      avisoEbay();
+      if (tipo === "editada") {
+        // Las piezas se han vuelto a montar: la seleccionada es otro objeto (el mismo dato).
+        const q = actual && actual.piezas.find((x) => x.it === p.it);
+        if (q && piezaSel) { piezaSel = q; p = q; abrirFicha(q); }
+      } else {
+        // Vendida o borrada: fuera de la ficha y de la pieza, de vuelta al mueble (abierta suelta: solo se quita la ficha).
+        if (suelta) { saltarPop = true; history.back(); } else history.go(-2);
+      }
+    },
+  });
 }
-addEventListener("popstate", () => { if (appMarco) return cerrarApp(); if (formAbierto()) { cerrarNuevoObjetivo(); cerrarNuevaPieza(); } if (pila.length && modo !== "volando" && !anim) retroceder(); else if (pila.length) setTimeout(() => dispatchEvent(new PopStateEvent("popstate")), 300); });
+addEventListener("popstate", () => { if (saltarPop) { saltarPop = false; return; } if (fichaAbierta()) return cerrarFicha(); if (formAbierto()) { cerrarNuevoObjetivo(); cerrarNuevaPieza(); } if (pila.length && modo !== "volando" && !anim) retroceder(); else if (pila.length) setTimeout(() => dispatchEvent(new PopStateEvent("popstate")), 300); });
 addEventListener("keydown", (e) => {
-  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !formAbierto() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return irVecino(e.key === "ArrowLeft" ? -1 : 1);
-  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !formAbierto() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) { e.preventDefault(); return irVertical(e.key === "ArrowUp" ? -1 : 1); }
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !formAbierto() && !fichaAbierta() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return irVecino(e.key === "ArrowLeft" ? -1 : 1);
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !formAbierto() && !fichaAbierta() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) { e.preventDefault(); return irVertical(e.key === "ArrowUp" ? -1 : 1); }
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && enOrdenador() && piezaSel.it.pc.tab === "coleccion" && !pcBuscando && !fichaAbierta() && !formAbierto()
+    && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) { e.preventDefault(); abrirBuscador(piezaSel.it.pc, e.key); return; }
   if (e.key !== "Escape") return;
+  if (fichaAbierta()) { history.back(); return; }
   if (formAbierto()) { cerrarNuevoObjetivo(); cerrarNuevaPieza(); return; }
   if (pila.length) history.back();
 });
@@ -1134,8 +1366,19 @@ addEventListener("resize", () => {
   if (modo === "lejos") esf.radius = lejos();
 });
 
+// Web instalable (vite-plugin-pwa): busca versión nueva al abrir y cada vez que vuelve a primer plano.
+registerSW({
+  immediate: true,
+  onRegisteredSW(_url, reg) {
+    if (!reg) return;
+    const ver = () => reg.update().catch(() => {});
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && ver());
+    setInterval(ver, 30 * 60 * 1000);
+  },
+});
+
 // Para depurar desde la consola (solo en desarrollo).
-if (import.meta.env.DEV) window.__lab = { escena, camara, renderer, controles, esf, entrar, get muebles() { return MUEBLES; }, muebleEn, irMueble, get datos() { return DATOS; }, repintarPantallas, ponerPieza, abrirNuevaPieza, get modo() { return modo; }, set modo(v) { modo = v; } };
+if (import.meta.env.DEV) window.__lab = { escena, camara, renderer, controles, esf, entrar, get muebles() { return MUEBLES; }, muebleEn, irMueble, get datos() { return DATOS; }, repintarPantallas, ponerPieza, abrirNuevaPieza, verFicha, fichaDe, avisoEbay, get piezaSel() { return piezaSel; }, get modo() { return modo; }, set modo(v) { modo = v; } };
 
 // --- Bucle ---------------------------------------------------------------------------------------------
 let antes = performance.now();
@@ -1143,7 +1386,7 @@ renderer.setAnimationLoop((ahora) => {
   const dt = Math.min(0.05, (ahora - antes) / 1000);
   antes = ahora;
   if (LIGERO && movilAbierto()) return;   // móvil: con el ordenador a pantalla completa la habitación no se ve
-  if (appMarco) return;   // con la app encima no se ve la habitación: no se dibuja (deja la GPU a su visor 3D)
+  if (fichaAbierta()) return;   // con la ficha abierta la habitación se queda quieta y desenfocada detrás
   if (modo === "lejos" || modo === "cargando") {
     // Vuelta completa y lenta (una cada ~36 s), con un leve cabeceo. Si la has girado tú: sigue con la inercia
     // del dedo, se frena, y pasados unos segundos la vuelta sola arranca de nuevo poco a poco.

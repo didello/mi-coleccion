@@ -1,11 +1,11 @@
 # Mi Colección
 
-Web app para seguir el valor de una colección de cartas (Pokémon, Dragon Ball, fútbol), productos sellados, videojuegos, VHS y láminas. Se instala en el móvil como una app y revisa los precios cada día.
+Una habitación 3D con tu colección de cartas (Pokémon, Dragon Ball, fútbol), productos sellados, videojuegos, VHS y láminas, cada pieza en su mueble. Se instala en el móvil como una app y revisa los precios cada día.
 
-- **Colección:** valor total, ganancia sobre lo invertido, ficha de cada pieza con la carta en 3D, slab de gradeo, historial y precios de mercado (raw, PSA 9 y PSA 10).
-- **Evolución:** gráfica del valor de la colección, reparto por categoría y lo que más se ha movido.
-- **Objetivos:** lista de lo que buscas, con precio objetivo.
-- **Topps:** álbum de las cartas Topps × Pokémon (1999–2004) para marcar las que tienes.
+- **Muebles:** marcos de cartas (en slab si están gradeadas), vitrina de sellados y varios, expositor de PlayStation. Cada pieza tiene su precio debajo; al tocarla, su ficha: visor 3D, valor, tendencia, precios de mercado (raw, PSA 9 y PSA 10), últimas ventas, editar, vender y borrar.
+- **Monitor izquierdo:** Resumen, Colección (lista con buscador), Evolución y Ventas (con «Deshacer venta»).
+- **Monitor derecho:** Objetivos, con precio objetivo, búsqueda en eBay y «Ya lo tengo».
+- **Topps:** el catálogo de las cartas Topps × Pokémon (1999–2004) sigue guardado en Supabase, aunque de momento no tiene sitio en la habitación.
 
 ## Cómo está montado
 
@@ -17,13 +17,17 @@ Web app para seguir el valor de una colección de cartas (Pokémon, Dragon Ball,
 | Revisión diaria de precios | GitHub Actions, todos los días a las 12:00 UTC |
 
 ```
-index.html                  estructura de la página
-src/app.js                  arranque: sesión, datos e importación
-src/main.js                 la app (colección, evolución, objetivos, Topps, ficha 3D)
-src/store.js                documentos en Supabase con cambios en tiempo real
-src/photos.js               fotos privadas de tus copias
-src/auth.js                 entrar, crear cuenta y recuperar contraseña
-src/importer.js             importación de la versión anterior
+index.html                  la página (estilos y ventanas)
+src/habitacion.js           la habitación: cámara, muebles, avisos y formularios
+src/coleccion.js            lee y guarda en Supabase y monta las piezas en 3D
+src/ficha.js                ficha completa de una pieza
+src/pantallas.js            los dos monitores del escritorio
+src/pantallas-movil.js      los monitores a pantalla completa en el móvil
+src/acceso.js               entrar, crear cuenta y recuperar contraseña
+src/slab3d.js, caja3d.js    dibujos del slab de gradeo y de las cajas de PS1
+public/habitacion/          modelo de la habitación y fondo
+public/modelos/             modelos 3D de las piezas
+blender/                    de dónde salen los modelos
 scripts/update-prices.mjs   revisión diaria de precios
 scripts/lib/pricecharting.mjs  lectura de PriceCharting / SportsCardsPro
 scripts/foto-oficial.mjs    imagen oficial de una pieza (714×1000), desde Actions
@@ -68,13 +72,13 @@ Se puede lanzar a mano desde **Actions → Revisión diaria de precios → Run w
 2. **Supabase → Authentication → URL Configuration:** en *Site URL* pon la dirección de la web (`https://<usuario>.github.io/mi-coleccion/`) y añádela también en *Redirect URLs*.
 3. **GitHub → Settings → Pages:** en *Source* elige **GitHub Actions**.
 4. **GitHub → Settings → Secrets and variables → Actions:** crea el secreto `SUPABASE_SECRET_KEY` con la clave **secret** de Supabase (Project Settings → API Keys). Esta clave no va nunca en el código.
-5. Entra en la web, crea tu cuenta y usa **«Elegir la carpeta migracion»** para traer los datos de la versión anterior. Solo hace falta una vez.
+5. Entra en la web y crea tu cuenta.
 
 ## Desarrollo
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
+npm run dev        # http://localhost:5173 (sin sesión: «Ver la copia de prueba», con migracion/importar.json)
 npm run build      # genera dist/
 npm run icons      # regenera los iconos desde public/favicon.svg
 ```
