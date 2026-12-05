@@ -1352,7 +1352,9 @@ new GLTFLoader().load(MODELO, (gltf) => {
     demo: import.meta.env.DEV ? () => cargarColeccion(true) : null,
   });
 }, (ev) => {
-  if (ev.total) $("pct").textContent = Math.round((ev.loaded / ev.total) * 100) + " %";
+  // GitHub Pages lo manda comprimido: el total es el tamaño comprimido y lo descargado ya descomprimido, así que
+  // puede pasar de 100. Se queda en 99 % hasta que acaba de cargar.
+  if (ev.total) $("pct").textContent = Math.min(99, Math.round((ev.loaded / ev.total) * 100)) + " %";
 }, (err) => {
   carga.textContent = "No se ha podido cargar la habitación";
   console.error(err);
