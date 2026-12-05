@@ -4,8 +4,37 @@
     {
       "name": "mi-coleccion",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--", "--port", "5173", "--strictPort"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
       "port": 5173
+    },
+    {
+      "name": "mi-coleccion-wifi",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5173",
+        "--strictPort",
+        "--host"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "visor-3d",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/Diego/AppData/Local/Temp/claude/fd8217fe44f6ae76/72f8050b-994b-4004-b80c-64aec46f4b0c/scratchpad/visor/servidor.mjs"
+      ],
+      "port": 5199
     }
   ]
 }

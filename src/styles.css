@@ -162,6 +162,8 @@ a{color:var(--lime)}
 .tag.src-ebay{background:var(--gain-soft);border-color:transparent;color:var(--gain)}
 .tag.src-manual,.tag.src-revisar{background:var(--warn-soft);border-color:transparent;color:var(--warn)}
 .tag.slab{border-color:var(--slab-red);color:#FF8C98;font-family:var(--mono);font-weight:600}
+/* La etiqueta de nota comparte nombre con el dibujo del slab (.slab): sin esto heredaba su relleno, fondo y sombra y salía como una caja gris alta. */
+.tag.slab{position:static;display:inline-block;width:auto;aspect-ratio:auto;padding:2px 9px;border-radius:999px;background:none;box-shadow:none;border-width:1px;border-style:solid;color:#FF8C98;cursor:inherit}
 
 /* wishlist */
 .wlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
@@ -707,3 +709,6 @@ a.sale:hover{background:var(--surface-3)}
 }
 /* vitrina: el lienzo de las piezas 3D baja un 5,65 % (lo mismo que la cámara, ver CAB_CAM) para que no se corte la base */
 .cab-body .ci-3d{transform:translateY(5.65%)}
+/* Móvil: la pastilla de ganancia (▲ +$… · +…%) va centrada junto al precio, no pegada abajo, donde parecía
+   apoyada sobre la tarjeta de la gráfica; y un poco más de aire antes de esa tarjeta. */
+@media (max-width:520px){.valuebox{align-items:center;gap:10px 12px;margin-bottom:6px}}

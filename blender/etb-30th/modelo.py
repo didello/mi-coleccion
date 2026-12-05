@@ -12,8 +12,10 @@ import os
 
 import bpy
 
-AQUI = os.path.dirname(os.path.abspath(__file__))
-RAIZ = os.path.abspath(os.path.join(AQUI, "..", ".."))
+RAIZ = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+# ETB=etb-chaos-rising hace la misma caja con las caras de otra ETB (blender/<ETB>/texturas) y la guarda con su nombre.
+ETB = os.environ.get("ETB", "etb-30th")
+AQUI = os.path.join(RAIZ, "blender", ETB)
 TEX = os.path.join(AQUI, "texturas")
 
 # Caja de pie con la tapa al frente (metros).
@@ -94,7 +96,7 @@ for p in me.polygons:
 
 # --- glTF para la app ---
 os.makedirs(os.path.join(RAIZ, "public", "modelos"), exist_ok=True)
-glb = os.path.join(RAIZ, "public", "modelos", "etb-30th.glb")
+glb = os.path.join(RAIZ, "public", "modelos", ETB + ".glb")
 bpy.ops.object.select_all(action="DESELECT")
 caja.select_set(True)
 bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=True, export_yup=True,
@@ -151,6 +153,6 @@ for nombre, pos in VISTAS.items():
 
 cam.location = VISTAS["frente-izq"]
 bpy.ops.file.pack_all()
-blend = os.path.join(AQUI, "etb-30th.blend")
+blend = os.path.join(AQUI, ETB + ".blend")
 bpy.ops.wm.save_as_mainfile(filepath=blend)
 print("BLEND:", blend)

@@ -36,7 +36,9 @@ const MODELS3D=[
   // Mismas medidas y encuadre que la UPC 30th, para que en la vitrina queden iguales.
   {re:/(\bupc\b|ultra[\s-]*premium).*charizard|charizard.*(\bupc\b|ultra[\s-]*premium)/i,src:"modelos/upc-charizard.glb",orbit:"-22deg 82deg 0.664m",big:"-25deg 76deg auto",ar:2.1,h:1.2,b:.08},
   // ETB Pokémon Center 30th: misma cámara que las UPC, así sale a escala real (más pequeña) y bajada hasta la balda.
-  {re:/(elite[\s-]*trainer[\s-]*box|\betb\b).*30th|30th.*(elite[\s-]*trainer[\s-]*box|\betb\b)/i,src:"modelos/etb-30th.glb",orbit:"-22deg 82deg 0.664m",big:"-25deg 76deg auto",ar:1.2,h:1.2,b:.225}];
+  {re:/(elite[\s-]*trainer[\s-]*box|\betb\b).*30th|30th.*(elite[\s-]*trainer[\s-]*box|\betb\b)/i,src:"modelos/etb-30th.glb",orbit:"-22deg 82deg 0.664m",big:"-25deg 76deg auto",ar:1.2,h:1.2,b:.225},
+  // ETB Pokémon Center Chaos Rising: la misma caja que la 30th (mismas medidas y encuadre) con sus caras (blender/etb-chaos-rising).
+  {re:/(elite[\s-]*trainer[\s-]*box|\betb\b).*chaos[\s-]*rising|chaos[\s-]*rising.*(elite[\s-]*trainer[\s-]*box|\betb\b)/i,src:"modelos/etb-chaos-rising.glb",orbit:"-22deg 82deg 0.664m",big:"-25deg 76deg auto",ar:1.2,h:1.2,b:.225}];
 // Versión de los modelos: súbela al regenerar un .glb, porque la app los guarda en caché y si no seguiría mostrando el viejo.
 const MODELS_V="15";
 const modelUrl=f=>import.meta.env.BASE_URL+f+"?v="+MODELS_V;
@@ -328,6 +330,9 @@ function trendAt(monthly,d){if(!monthly||!monthly.length)return null;const T=x=>
 function pcHover(box){
   const tip=document.createElement("div"),ring=document.createElement("i");tip.className="chtip";ring.className="pcring";
   const hide=()=>{tip.hidden=ring.hidden=true};hide();box.append(ring,tip);box.addEventListener("pointerleave",hide);
+  // Con el dedo, el detalle se quita al soltar (o al ponerse a desplazar la página) y no se queda tapando la gráfica.
+  let quitar=0;const soltar=e=>{if(e.pointerType!=="mouse"){clearTimeout(quitar);quitar=setTimeout(hide,e.type==="pointercancel"?0:1500)}};
+  box.addEventListener("pointerup",soltar);box.addEventListener("pointercancel",soltar);box.addEventListener("pointerdown",()=>clearTimeout(quitar));
   box.addEventListener("pointermove",e=>{const c=CHARTS.pc,svg=box.querySelector("svg");if(!c||!svg||!c.geo.length){hide();return}
     const r=svg.getBoundingClientRect(),br=box.getBoundingClientRect(),sx=r.width/c.w,sy=r.height/c.h,mx=(e.clientX-r.left)/sx,my=(e.clientY-r.top)/sy;
     let p=null,best=Infinity;for(const q of c.geo){const dd=(q.x-mx)**2+((q.y-my)*.6)**2;if(dd<best){best=dd;p=q}}
@@ -517,7 +522,20 @@ function renderInfo(force){const it=state.items.find(i=>i.id===state.sel);if(!it
 function openDetail(id){if(!state.tsel&&$("overlay").hidden)lastFocus=document.activeElement;state.tsel=null;$("dOff").parentElement.hidden=false;state.sel=id;state.dmode=modeFor((state.items.find(i=>i.id===id)||{}).cat);state.flipped=false;state.confirmDel=null;
   $("overlay").hidden=false;document.body.style.overflow="hidden";$("overlay").scrollTop=0;renderStage();renderInfo(true);$("dClose").focus();
   $("dGyro").hidden=!("DeviceOrientationEvent" in window&&matchMedia("(pointer:coarse)").matches);}
-function closeDetail(){const wasT=state.tsel,wasC=state.sel;if(wasT&&$("abook"))try{tpPutBack(wasT)}catch(e){}if(wasC)document.querySelectorAll(".gcase.out,.citem.out,.slab.out,.tl.out").forEach(d=>d.classList.remove("out"));state.sel=null;state.tsel=null;TP.confirmOff=null;$("dOff").parentElement.hidden=false;$("overlay").hidden=true;document.body.style.overflow="";stopGyro();if(lastFocus&&lastFocus.focus)try{lastFocus.focus()}catch(e){}}
+// Llegada desde la habitación 3D (laboratorio): sus enlaces llevan ?desde=habitacion. Para volver se usa el atrás
+// del navegador, que devuelve a la habitación justo donde estabas.
+const desdeHabitacion=()=>new URLSearchParams(location.search).get("desde")==="habitacion";
+// Dentro de la habitación (la app abierta encima, en un iframe), volver es cerrarla: se lo dice a la habitación.
+function volverHabitacion(){if(window.parent!==window){window.parent.postMessage({hab:"cerrar"},location.origin);return}if(history.length>1)history.back();else location.href="/lab/habitacion.html"}
+function botonHabitacion(){if($("volverHab"))return;const b=document.createElement("button");b.type="button";b.id="volverHab";b.textContent="← Volver a la habitación";
+  b.style.cssText="position:fixed;left:14px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:60;border:0;border-radius:999px;padding:11px 18px;font:600 14px Figtree,system-ui,sans-serif;color:#070B14;background:#EEF1F7;box-shadow:0 6px 20px rgba(0,0,0,.35);cursor:pointer";
+  b.addEventListener("click",volverHabitacion);document.body.append(b)}
+// Dentro de la habitación (iframe), el visor 3D a veces no se entera de que ya se ve: se le obliga a mirarlo otra vez.
+function despertarModelo(){const mv=document.querySelector("#stage model-viewer");if(mv&&!mv.modelIsVisible){mv.style.display="none";requestAnimationFrame(()=>{mv.style.display=""})}}
+function closeDetail(){
+  // Ficha abierta desde la habitación 3D (laboratorio): «Volver» regresa a la habitación.
+  if(openDetail.deep&&openDetail.deep!=="hecho"&&desdeHabitacion()){openDetail.deep="hecho";volverHabitacion();return}
+  const wasT=state.tsel,wasC=state.sel;if(wasT&&$("abook"))try{tpPutBack(wasT)}catch(e){}if(wasC)document.querySelectorAll(".gcase.out,.citem.out,.slab.out,.tl.out").forEach(d=>d.classList.remove("out"));state.sel=null;state.tsel=null;TP.confirmOff=null;$("dOff").parentElement.hidden=false;$("overlay").hidden=true;document.body.style.overflow="";stopGyro();if(lastFocus&&lastFocus.focus)try{lastFocus.focus()}catch(e){}}
 function applyFlip(){const c=$("c3d");if(c)c.style.setProperty("--flip",state.flipped?"180deg":"0deg")}
 $("dClose").addEventListener("click",closeDetail);
 $("overlay").addEventListener("click",e=>{if(e.target===$("overlay"))closeDetail()});
@@ -1140,7 +1158,11 @@ export function startApp(store,ph){
   const withPhotos=()=>photos.ensure([...state.items,...state.sold].map(i=>i.photo)).then(ch=>{if(!ch)return;renderGrid();if(state.tab==="evo")renderEvo();if(state.tab==="sales")renderSales();if(state.sel)renderStage()});
   unsubs.push(db.collection("items").onSnapshot(s=>{const all=s.docs.map(d=>({id:d.id,...d.data()}));state.items=all.filter(i=>!i.sold);state.sold=all.filter(i=>i.sold);renderAll();renderPull();ensurePullCosts();withPhotos();
     if(state.sel){const it=state.items.find(i=>i.id===state.sel);if(it&&prevPhoto[it.id]!==it.photo)withPhotos().then(()=>renderStage())}
-    prevPhoto=Object.fromEntries(state.items.map(i=>[i.id,i.photo]))},
+    prevPhoto=Object.fromEntries(state.items.map(i=>[i.id,i.photo]));
+    // ?pieza=<id> abre su ficha nada más cargar (la usa el laboratorio de la habitación 3D con «Ver ficha»).
+    const pz=new URLSearchParams(location.search).get("pieza");if(pz&&!openDetail.deep&&state.items.some(i=>i.id===pz)){openDetail.deep=true;openDetail(pz);if(window.parent!==window)setTimeout(despertarModelo,1500)}
+    // ?tab=wish|sales abre esa pestaña (los monitores de la habitación 3D).
+    const tb=new URLSearchParams(location.search).get("tab");if(tb&&!setTab.deep&&$("tab-"+tb)){setTab.deep=true;setTab(tb);if(desdeHabitacion())botonHabitacion()}},
     ()=>{$("grid").innerHTML='<div class="empty" style="grid-column:1/-1">No se pudo conectar con tus datos. Recarga la página.</div>'}));
   unsubs.push(db.collection("media").onSnapshot(s=>{state.media=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));ensurePullCosts();renderGrid();if(state.tab==="evo")renderEvo();if(state.sel){renderStage();renderInfo(false)}}));
   unsubs.push(db.collection("wishlist").onSnapshot(s=>{state.wish=s.docs.map(d=>({id:d.id,...d.data()}));renderWish();$("cntWish").textContent=state.wish.length||""}));

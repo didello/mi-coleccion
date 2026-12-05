@@ -15,6 +15,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Marcellus+SC&display=swap">
+  <!-- «Ver ficha» desde la habitación 3D (/?pieza=…&desde=habitacion): solo la ficha, sin enseñar antes la app
+       por debajo mientras carga. Va aquí, antes de pintar nada. -->
+  <script>if(/[?&]pieza=/.test(location.search)&&/[?&]desde=habitacion\b/.test(location.search))document.documentElement.classList.add("desde-hab")</script>
+  <style>
+    html.desde-hab,html.desde-hab body{background:#070B14}
+    html.desde-hab body>*:not(#auth):not(#overlay):not(#toast){visibility:hidden}
+    html.desde-hab #overlay{background:#070B14}
+    /* El acceso solo aparece si de verdad no hay sesión (con sesión se oculta antes de que pase el retraso). */
+    html.desde-hab #auth{animation:desdeHabAuth 0s linear 1.5s both}
+    @keyframes desdeHabAuth{from{visibility:hidden}to{visibility:visible}}
+    html.desde-hab body::after{content:"Abriendo la ficha…";position:fixed;inset:0;display:grid;place-items:center;color:#8d9bb8;font:500 15px Figtree,system-ui,sans-serif;z-index:1}
+  </style>
 </head>
 <body>
 <div class="authwrap" id="auth">
