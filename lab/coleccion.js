@@ -34,6 +34,7 @@ export async function leerColeccion(demo = false) {
       const { data: f } = await supabase.storage.from("fotos").createSignedUrls(falta.map((p) => `${uid}/${p}`), 3600);
       for (const r of f || []) if (r.signedUrl) fotos.set(r.path.slice(uid.length + 1), r.signedUrl);
     }
+    heredarFicha(items);
     return { origen: "sesion", items: items.filter((i) => !i.sold && !i.pending), ventas: items.filter((i) => i.sold), objetivos, media, foto: (f) => fotos.get(f) || "" };
   }
   if (!demo || !import.meta.env.DEV) return null;
@@ -44,6 +45,7 @@ export async function leerColeccion(demo = false) {
     else if (d.collection === "wishlist") objetivos.push({ id: d.id, ...d.data });
     else if (d.collection === "media") media[d.id] = d.data;
   }
+  heredarFicha(items);
   return { origen: "demo", items: items.filter((i) => !i.sold && !i.pending), ventas: items.filter((i) => i.sold), objetivos, media, foto: (f) => (f ? `/migracion/assets/${f}` : "") };
 }
 
@@ -66,6 +68,8 @@ const MODELS_V = "15";
 const modelo = (f) => `/modelos/${f}?v=${MODELS_V}`;
 const MODELS3D = [
   { re: /juke[\s-]*box|game music collection/i, src: "gameboy-jukebox.glb" },
+  // La de Espeon (Day) antes que la de Umbreon (Night): las dos dicen «UPC» y «30th».
+  { re: /(?=.*(\bupc\b|ultra[\s-]*premium))(?=.*30th)(?=.*(espeon|\bday\b))/i, src: "upc-30th-espeon.glb" },
   { re: /(\bupc\b|ultra[\s-]*premium).*30th|30th.*(\bupc\b|ultra[\s-]*premium)/i, src: "upc-30th.glb" },
   { re: /(\bupc\b|ultra[\s-]*premium).*charizard|charizard.*(\bupc\b|ultra[\s-]*premium)/i, src: "upc-charizard.glb" },
   { re: /(elite[\s-]*trainer[\s-]*box|\betb\b).*30th|30th.*(elite[\s-]*trainer[\s-]*box|\betb\b)/i, src: "etb-30th.glb" },
@@ -73,6 +77,11 @@ const MODELS3D = [
   { re: /(elite[\s-]*trainer[\s-]*box|\betb\b).*chaos[\s-]*rising|chaos[\s-]*rising.*(elite[\s-]*trainer[\s-]*box|\betb\b)/i, src: "etb-chaos-rising.glb" },
 ];
 const model3d = (it) => MODELS3D.find((m) => m.re.test(it.name || ""));
+// Láminas colgadas en la pared de ladrillo (fuera de la vitrina): papel con su cara y su trasera (fotos del usuario
+// enderezadas) dentro de su funda. Medidas en metros; pos = centro, sobre la cara de la pared (z = −2).
+// La de Chicago: a la altura de la ventana, centrada en el hueco entre la esquina (x = −2) y la vitrina (x = −1,15).
+const LAMINAS3D = [{ re: /minalima.*chicago|harrys*potter.*chicago/i, frente: "lamina-chicago-frente.jpg", trasera: "lamina-chicago-trasera.jpg", ancho: 0.305, alto: 0.406, pos: [-1.575, 1.575, -2] }];
+export const colgada = (it) => LAMINAS3D.find((l) => l.re.test(it.name || ""));
 const JUEGOS3D = [{ re: /fifa\s*(soccer\s*)?2004/i, id: "fifa-2004", titulo: "FIFA Soccer 2004", editora: "Electronic Arts", codigo: "SLUS-01578", upc: "014633146707" }];
 const GDESC = { "10": "GEM MT", "9.5": "MINT+", "9": "MINT", "8.5": "NM-MT+", "8": "NM-MT", "7": "NM" };
 function gradeParts(g) { const m = String(g || "").match(/^([A-Za-z]+)\s*([\d.]+)/); return m ? { grader: m[1].toUpperCase(), num: m[2] } : { grader: g || "", num: "" }; }
@@ -98,6 +107,29 @@ export async function guardarObjetivo(w) {
   return { id, ...data };
 }
 
+// Repetidas: las piezas del mismo producto (mismo modelo o nombre, mismo tipo y nota) comparten la ficha de mercado
+// (valor, historial, fuente, referencia, expansión) de la gemela con valor más reciente; el precio de compra y la
+// fecha son de cada una. Solo se rellena lo que falta y no se escribe nada en la base de datos.
+const claveFicha = (it) => claveProducto(it) + "|" + (it.kind || "") + "|" + (it.grade || "");
+const MERCADO = ["value", "history", "source", "sourceName", "ref"];
+export function gemela(items, it, campo = "value") {
+  const k = claveFicha(it);
+  return items.filter((o) => o !== it && o[campo] != null && o[campo] !== "" && claveFicha(o) === k)
+    .sort((a, b) => String(b.updated || b.added || "").localeCompare(String(a.updated || a.added || "")))[0] || null;
+}
+function heredarFicha(items) {
+  for (const it of items) {
+    if (it.sold) continue;
+    if (!it.ref) { const r = gemela(items.filter((o) => !o.sold), it, "ref"); if (r) it.ref = r.ref; }
+    if (it.value != null) continue;
+    const g = gemela(items.filter((o) => !o.sold), it);
+    if (!g) continue;
+    for (const c of MERCADO) if (g[c] != null) it[c] = g[c];
+    if (!it.set && g.set) it.set = g.set;
+    it.heredada = g.id;
+  }
+}
+
 // Pieza nueva desde su mueble («+ Añadir pieza aquí»): el mismo documento que el formulario «Añadir» de la app
 // (src/main.js, «addSave»), guardado como src/store.js (add → set). Ocupa el primer hueco libre de su mueble.
 export async function guardarPieza(p) {
@@ -105,8 +137,9 @@ export async function guardarPieza(p) {
   if (!session) throw new Error("sin-sesion");
   const id = nuevoId(), hoy = new Date().toISOString().slice(0, 10);
   const data = { name: p.name, cat: p.cat, kind: p.kind, set: p.set || "", grade: p.grade || "", cert: p.cert || "", qty: Math.max(1, p.qty || 1),
-    paid: p.paid ?? null, value: p.value ?? null, source: "manual", sourceName: p.value == null ? "Pendiente de buscar referencia" : "Valor puesto a mano",
-    ref: p.ref || "", history: p.value == null ? [] : [{ d: hoy, v: p.value }], added: hoy, updated: hoy };
+    paid: p.paid ?? null, value: p.value ?? null, source: p.source || "manual",
+    sourceName: p.sourceName || (p.value == null ? "Pendiente de buscar referencia" : "Valor puesto a mano"),
+    ref: p.ref || "", history: p.history || (p.value == null ? [] : [{ d: hoy, v: p.value }]), added: hoy, updated: hoy };
   if (p.pull) { data.paidMode = "pull"; data.paid = null; }
   const { error } = await supabase.from("documents").upsert({ user_id: session.user.id, collection: "items", id, data }, { onConflict: "user_id,collection,id" });
   if (error) throw error;
@@ -258,12 +291,36 @@ async function montarPiezas(escena, raiz, D, aviso) {
     if (unidades.length) tareas.push(marco(grupo, caja, unidades, D, "marco_" + cat));
   }
   // 2) Vitrina: sellado y Varios.
-  tareas.push(vitrina(grupo, raiz, items.filter(isVarios), D));
+  tareas.push(vitrina(grupo, raiz, items.filter((i) => isVarios(i) && !colgada(i)), D));
+  // 2b) Láminas colgadas en la pared.
+  for (const it of items) { const l = colgada(it); if (l) tareas.push(colgar(grupo, it, l)); }
   // 3) Expositor: juegos.
   tareas.push(expositor(grupo, raiz, items.filter((i) => i.cat === "videojuegos"), D));
   await Promise.all(tareas);
   aviso();
   return { grupo, piezas: REG };
+}
+
+// Lámina colgada: el papel (2 mm) con su cara delante y la trasera detrás, la funda de plástico con un brillo suave
+// y una sombra difusa sobre el ladrillo, un poco por debajo (la luz de la habitación viene de arriba).
+async function colgar(grupo, it, l) {
+  const [fr, tr] = await Promise.all([texUrl(modelo(l.frente), true), texUrl(modelo(l.trasera), true)]);
+  const canto = new THREE.MeshStandardMaterial({ color: 0xefe9dc, roughness: 0.85 });
+  const papel = new THREE.Mesh(new THREE.BoxGeometry(l.ancho, l.alto, 0.002), [canto, canto, canto, canto,
+    new THREE.MeshStandardMaterial({ map: fr, roughness: 0.6 }), new THREE.MeshStandardMaterial({ map: tr, roughness: 0.7 })]);
+  const funda = new THREE.Mesh(new THREE.PlaneGeometry(l.ancho + 0.012, l.alto + 0.012),
+    new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.12, depthWrite: false }));
+  funda.position.z = 0.0016;
+  const c = document.createElement("canvas"); c.width = 256; c.height = 320;
+  const x = c.getContext("2d"); x.filter = "blur(16px)"; x.fillStyle = "rgba(0,0,0,.55)"; x.fillRect(40, 40, 176, 240);
+  const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace;
+  const sombra = new THREE.Mesh(new THREE.PlaneGeometry(l.ancho * 256 / 176, l.alto * 320 / 240), new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, toneMapped: false }));
+  sombra.position.set(0.006, -0.014, -0.0035);
+  const g = new THREE.Group();
+  g.add(sombra, papel, funda);
+  g.position.set(l.pos[0], l.pos[1], l.pos[2] + 0.0045);
+  grupo.add(g);
+  registrar(it, g, "lamina");
 }
 
 // Slab (gradeada) o carta suelta, mirando a +z, con el centro en el origen.
@@ -352,40 +409,129 @@ function sinImagen(titulo) {
   return c;
 }
 
+// Regla de los repetidos: las unidades del mismo producto (la misma pieza con cantidad > 1, o varias piezas con el
+// mismo modelo 3D o el mismo nombre) se apilan de dos en dos: 1.ª y 2.ª en un hueco, una encima de otra; la 3.ª pasa
+// al siguiente hueco libre y la 4.ª encima, y así sucesivamente. Todas salen del mismo tamaño.
+const claveProducto = (it) => (model3d(it) || {}).src || "nombre:" + (it.name || "").trim().toLowerCase();
 async function vitrina(grupo, raiz, lista, D) {
   const niveles = [0, 1, 2, 3].map((k) => ancla(raiz, "Vitrina_" + k)).filter(Boolean);
   if (!niveles.length || !lista.length) return;
-  const COLS = 3, ti = (it) => CAB_TYPES.indexOf(cabType(it));
-  const orden = [...lista].sort((a, b) => ti(a) - ti(b));
-  const pos = slotLayout(orden);
-  const ocupado = new Set(pos.values());
-  await Promise.all(orden.map(async (it) => {
-    const s = pos.get(it.id), balda = Math.floor(s / COLS), col = s % COLS;
+  const COLS = 3, POR_HUECO = 2, ti = (it) => CAB_TYPES.indexOf(cabType(it));
+  // Productos: cada uno con todas sus unidades (de una o de varias piezas).
+  const productos = new Map();
+  // (Las más antiguas primero: la primera que compraste queda abajo del montón.)
+  for (const it of [...lista].sort((a, b) => ti(a) - ti(b) || String(a.added || "").localeCompare(String(b.added || "")))) {
+    const k = claveProducto(it);
+    if (!productos.has(k)) productos.set(k, { clave: k, items: [], unidades: [] });
+    const p = productos.get(k);
+    p.items.push(it);
+    for (let u = 0; u < Math.max(1, it.qty || 1); u++) p.unidades.push(it);
+  }
+  // Hueco del producto: el de su primera pieza (la de hueco más bajo); los siguientes, los primeros libres detrás.
+  const lista1 = [...productos.values()].map((p) => {
+    const conHueco = p.items.filter((i) => Number.isInteger(i.slot)).sort((a, b) => a.slot - b.slot);
+    return { ...(conHueco[0] || p.items[0]), id: p.clave };
+  });
+  const pos = slotLayout(lista1), ocupado = new Set(pos.values());
+  const huecos = [];
+  VIT = { productos, pos, niveles, COLS, ocupante: new Map() };
+  for (const p of productos.values()) {
+    const n = Math.ceil(p.unidades.length / POR_HUECO);
+    let s = pos.get(p.clave);
+    for (let h = 0; h < n; h++) {
+      if (h > 0) { let f = s + 1; while (ocupado.has(f)) f++; s = f; ocupado.add(s); }
+      huecos.push({ p, s, unidades: p.unidades.slice(h * POR_HUECO, (h + 1) * POR_HUECO) });
+      VIT.ocupante.set(s, p.clave);
+    }
+  }
+  // 1) Modelos de cada hueco y la escala a la que cabrían (apilados).
+  const colocados = (await Promise.all(huecos.map(async (h) => {
+    const balda = Math.floor(h.s / COLS), col = h.s % COLS;
     const nivel = niveles[niveles.length - 1 - balda]; // el hueco 0 está arriba, como en la app
-    if (!nivel) { console.warn("No cabe en la vitrina:", it.name); return; }
-    const q = Math.max(1, it.qty || 1);
-    const unidades = (await Promise.all(Array.from({ length: q }, () => pieza3d(it, D).catch((e) => { console.error(it.name, e); return null; })))).filter(Boolean);
-    if (!unidades.length) return;
-    // Si la pieza no cabe en su hueco, usa también los huecos libres de su derecha.
+    if (!nivel) { console.warn("No cabe en la vitrina:", h.p.items[0].name); return null; }
+    const objs = (await Promise.all(h.unidades.map((it) => pieza3d(it, D).then((o) => ({ it, o })).catch((e) => { console.error(it.name, e); return null; })))).filter(Boolean);
+    if (!objs.length) return null;
+    // Cada producto, a la medida de un hueco (sin crecer aunque el de al lado esté libre).
     const anchoHueco = (nivel.max.x - nivel.min.x) / COLS;
-    let span = 1;
-    const t = medidas(unidades[0]).getSize(new THREE.Vector3());
-    while (t.x > anchoHueco * span * 0.95 && col + span < COLS && !ocupado.has(s + span)) span++;
-    const ancho = anchoHueco * span, alto = nivel.max.y - nivel.min.y - 0.015;
-    const x0 = nivel.min.x + col * anchoHueco, zc = (nivel.min.z + nivel.max.z) / 2 + 0.02;
-    // Varias unidades: apiladas si caben de alto; si no, una al lado de otra.
-    const apilar = t.y * q <= alto && q > 1;
-    const s1 = apilar ? Math.min(1, (ancho * 0.95) / t.x) : Math.min(1, (ancho * 0.95 - 0.01 * (q - 1)) / (t.x * q), alto / t.y);
-    unidades.forEach((o, k) => {
+    const t = medidas(objs[0].o).getSize(new THREE.Vector3());
+    const ancho = anchoHueco, alto = nivel.max.y - nivel.min.y - 0.015;
+    const cabe = Math.min(1, (ancho * 0.95) / t.x, alto / (t.y * objs.length));
+    return { clave: h.p.clave, s: h.s, nivel, col, objs, anchoHueco, ancho, t, cabe };
+  }))).filter(Boolean);
+  // 2) Mismo producto, mismo tamaño en todos sus huecos (el del hueco con menos sitio).
+  const escala = new Map();
+  for (const c of colocados) escala.set(c.clave, Math.min(escala.get(c.clave) ?? 1, c.cabe));
+  // 3) Cada pieza con su pequeño giro, apoyada en la balda y con la trasera a la misma distancia del fondo (FONDO).
+  const FONDO = 0.02, porNivel = new Map();
+  for (const c of colocados) {
+    const { clave, s, nivel, col, objs, anchoHueco, ancho, t } = c, s1 = escala.get(clave);
+    const xc = nivel.min.x + col * anchoHueco + ancho / 2;
+    objs.forEach(({ it, o }, k) => {
       o.scale.multiplyScalar(s1);
-      o.rotation.y = apilar ? (k % 2 ? 0.05 : -0.04) : -0.12;
-      const w = t.x * s1;
-      const x = apilar ? x0 + ancho / 2 : x0 + ancho / 2 - ((q - 1) * (w + 0.01)) / 2 + k * (w + 0.01);
-      apoyar(o, x, nivel.min.y + (apilar ? k * t.y * s1 : 0), zc);
+      o.rotation.y = objs.length > 1 ? (k % 2 ? 0.05 : -0.04) : -0.12;
+      apoyar(o, xc, nivel.min.y + k * t.y * s1, 0);
+      o.position.z += nivel.min.z + FONDO - medidas(o).min.z;
+      o.userData.hueco = s; o.userData.clave = clave;
       grupo.add(o);
       registrar(it, o, "vitrina");
     });
-  }));
+    if (!porNivel.has(nivel)) porNivel.set(nivel, []);
+    porNivel.get(nivel).push(c);
+  }
+  // 4) En cada balda, el mismo espacio entre los productos (montones) y hasta los laterales, en su orden. Un hueco
+  // vacío sigue guardando su sitio (cuenta como un producto del ancho medio de la balda): nadie se corre hacia él.
+  for (const [nivel, cs] of porNivel) {
+    const cols = Array.from({ length: COLS }, (_, k) => cs.find((c) => c.col === k) || null);
+    const cajas = cols.map((c) => c && c.objs.reduce((b, { o }) => b.union(medidas(o)), new THREE.Box3()));
+    const anchos = cajas.map((b) => b && b.max.x - b.min.x), llenos = anchos.filter((w) => w != null);
+    const medio = llenos.reduce((a, w) => a + w, 0) / llenos.length;
+    const total = anchos.reduce((a, w) => a + (w ?? medio), 0);
+    const hueco = Math.max(0.005, (nivel.max.x - nivel.min.x - total) / (COLS + 1));
+    let x = nivel.min.x + hueco;
+    cols.forEach((c, k) => {
+      if (c) { const dx = x - cajas[k].min.x; c.objs.forEach(({ o }) => { o.position.x += dx; }); }
+      x += (anchos[k] ?? medio) + hueco;
+    });
+  }
+}
+
+// --- Mover productos de hueco en la vitrina (arrastrándolos en la habitación) ---
+let VIT = null;   // la última vitrina montada: productos, hueco de cada uno (pos), baldas y quién ocupa cada hueco
+// Hueco de la vitrina bajo un punto del mundo: { s, caja } (caja: el hueco entero, para marcarlo) o null.
+export function huecoEn(p) {
+  if (!VIT) return null;
+  const { niveles, COLS } = VIT;
+  // La balda: la más alta cuya base queda por debajo del punto.
+  let i = -1;
+  niveles.forEach((n, k) => { if (n.min.y <= p.y + 0.02 && (i < 0 || n.min.y > niveles[i].min.y)) i = k; });
+  if (i < 0) return null;
+  const n = niveles[i], w = (n.max.x - n.min.x) / COLS;
+  if (p.x < n.min.x - 0.05 || p.x > n.max.x + 0.05) return null;
+  const col = Math.min(COLS - 1, Math.max(0, Math.floor((p.x - n.min.x) / w)));
+  const balda = niveles.length - 1 - i;
+  const caja = new THREE.Box3(new THREE.Vector3(n.min.x + col * w, n.min.y, n.min.z), new THREE.Vector3(n.min.x + (col + 1) * w, n.max.y, n.max.z));
+  return { s: balda * COLS + col, caja };
+}
+// Lleva un producto (todas sus piezas) al hueco s; si estaba ocupado, el otro producto pasa al que deja libre.
+// Devuelve los cambios [{ it, slot }] (solo las piezas cuyo hueco cambia) sin aplicarlos.
+export function cambioDeHueco(clave, s) {
+  if (!VIT || !VIT.productos.has(clave)) return [];
+  const desde = VIT.pos.get(clave);
+  if (desde === s) return [];
+  const nuevo = new Map(VIT.pos), otro = VIT.ocupante.get(s);
+  nuevo.set(clave, s);
+  if (otro && otro !== clave) nuevo.set(otro, desde);
+  const cambios = [];
+  for (const p of VIT.productos.values()) for (const it of p.items) { const h = nuevo.get(p.clave); if (it.slot !== h) cambios.push({ it, slot: h }); }
+  return cambios;
+}
+// Guarda los huecos (como la app al arrastrar en su vitrina: src/main.js, moveSlot) y los pone ya en memoria.
+export async function guardarHuecos(cambios, guardar = true) {
+  for (const c of cambios) c.it.slot = c.slot;
+  if (!guardar) return;
+  const r = await Promise.all(cambios.map((c) => supabase.rpc("doc_merge", { p_collection: "items", p_id: c.it.id, p_patch: { slot: c.slot } })));
+  const e = r.find((x) => x.error);
+  if (e) throw e.error;
 }
 
 // Juego de pie mirando a +z: caja de PS1 en 3D o una caja genérica con su portada.

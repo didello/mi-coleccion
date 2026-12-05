@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { abrirMovil, cerrarMovil, repintarMovil, movilAbierto, esMovil } from "./pantallas-movil.js";
-import { leerColeccion, montarColeccion, cajaVacio, miniatura, guardarObjetivo, guardarPieza, destino } from "./coleccion.js";
+import { leerColeccion, montarColeccion, cajaVacio, miniatura, guardarObjetivo, guardarPieza, destino, gemela, huecoEn, cambioDeHueco, guardarHuecos } from "./coleccion.js";
 import { montarPantallas, repintarPantallas } from "./pantallas.js";
 import { iniciarAcceso } from "./acceso.js";
 
@@ -248,8 +248,53 @@ const enOrdenador = () => modo === "pieza" && piezaSel && piezaSel.it.pc;
 // Vista de lejos: arrastrar gira la habitación a mano (con inercia); al soltarla, a los pocos segundos vuelve a
 // girar sola, poco a poco. Tocar sin arrastrar sigue entrando.
 const GIRO = { arrastre: null, vTheta: 0, vPhi: 0, phi: POLAR_LEJOS, pausa: 0, auto: 1 };
+// --- Mover cajas en la vitrina: pulsar una y arrastrarla a otro hueco (las demás se recolocan al soltar) ---
+let MOVER = null;   // { p, x, y, activo, objs: [{ o, p0 }], plano, punto0, s0, clave, destino }
+const marcaHueco = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffd58a, transparent: true, opacity: 0.16, depthWrite: false }));
+marcaHueco.visible = false; marcaHueco.renderOrder = 9;
+escena.add(marcaHueco);
+const _pm = new THREE.Vector3();
+function puntoEnPlano(x, y, plano) {
+  rayo.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), camara);
+  return rayo.ray.intersectPlane(plano, new THREE.Vector3());
+}
+function empezarMover() {
+  const m = MOVER, s0 = m.p.obj.userData.hueco;
+  m.activo = true; m.s0 = s0; m.clave = m.p.obj.userData.clave;
+  m.objs = actual.piezas.filter((q) => q.obj.userData.hueco === s0).map((q) => ({ o: q.obj, p0: q.obj.position.clone() }));
+  const c = new THREE.Box3(); m.objs.forEach(({ o }) => c.expandByObject(o));
+  m.plano = new THREE.Plane(new THREE.Vector3(0, 0, 1), -c.getCenter(_pm).z);
+  m.punto0 = puntoEnPlano(m.x, m.y, m.plano);
+  etiquetas.classList.add("oculto");
+  renderer.domElement.style.cursor = "grabbing";
+}
+function moverA(x, y) {
+  const m = MOVER, q = m.punto0 && puntoEnPlano(x, y, m.plano);
+  if (!q) return;
+  const d = q.clone().sub(m.punto0);
+  m.objs.forEach(({ o, p0 }) => o.position.set(p0.x + d.x, p0.y + d.y, p0.z + 0.04));
+  const h = huecoEn(q);
+  m.destino = h ? h.s : null;
+  marcaHueco.visible = !!h && h.s !== m.s0;
+  if (h) { h.caja.getCenter(marcaHueco.position); h.caja.getSize(marcaHueco.scale); }
+  despierto = performance.now() + 900;
+}
+async function soltarMover() {
+  const m = MOVER; MOVER = null; marcaHueco.visible = false;
+  renderer.domElement.style.cursor = "";
+  const cambios = m.destino != null ? cambioDeHueco(m.clave, m.destino) : [];
+  if (!cambios.length) { m.objs.forEach(({ o, p0 }) => o.position.copy(p0)); etiquetas.classList.remove("oculto"); despierto = performance.now() + 900; return; }
+  try { await guardarHuecos(cambios, DATOS.origen === "sesion" && !(import.meta.env.DEV && window.__labSinGuardar)); }
+  catch (err) { console.error(err); $("estado").textContent = "No se pudo guardar el cambio de hueco"; }
+  await remontar();
+}
+
 renderer.domElement.addEventListener("pointerdown", (e) => {
   pulsado = { x: e.clientX, y: e.clientY };
+  if (modo === "mueble" && actual && actual.id === "vitrina" && e.isPrimary) {
+    const p = piezaEn(e.clientX, e.clientY);
+    if (p && p.obj.userData.hueco != null) { MOVER = { p, x: e.clientX, y: e.clientY, activo: false }; renderer.domElement.setPointerCapture(e.pointerId); }
+  }
   if (modo === "lejos" && e.isPrimary) {
     GIRO.arrastre = { x: e.clientX, y: e.clientY, t: performance.now() };
     GIRO.vTheta = GIRO.vPhi = 0;
@@ -266,16 +311,17 @@ function soltarGiro() {
   GIRO.pausa = performance.now() + 3500;
   renderer.domElement.style.cursor = modo === "lejos" ? "grab" : "";
 }
-renderer.domElement.addEventListener("pointercancel", soltarGiro);
+renderer.domElement.addEventListener("pointercancel", () => { soltarGiro(); if (MOVER && MOVER.activo) { MOVER.destino = null; soltarMover(); } MOVER = null; });
 renderer.domElement.addEventListener("pointerup", (e) => {
   soltarGiro();
+  if (MOVER) { const m = MOVER; if (m.activo) { pulsado = null; return soltarMover(); } MOVER = null; }
   if (enOrdenador() && piezaSel.it.pc.soltar()) { pulsado = null; return; }
   // Deslizar a los lados viendo una pieza: a la de al lado (hacia la izquierda, la siguiente).
   if (pulsado && (modo === "pieza" || (modo === "mueble" && esCuadro(actual)))) {
     const dx = e.clientX - pulsado.x, dy = e.clientY - pulsado.y;
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { pulsado = null; return irVecino(dx < 0 ? 1 : -1); }
     // En los cuadros, deslizar hacia arriba lleva al de abajo y hacia abajo al de arriba (como pasar página en vertical).
-    if (modo === "mueble" && Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.5) { pulsado = null; return irVertical(dy < 0 ? 1 : -1); }
+    if (Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.5) { pulsado = null; return irVertical(dy < 0 ? 1 : -1); }
   }
   if (!pulsado || Math.hypot(e.clientX - pulsado.x, e.clientY - pulsado.y) > 8) return;
   pulsado = null;
@@ -289,6 +335,10 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   if (rayo.intersectObjects(escena.children, true).length) entrar();
 });
 renderer.domElement.addEventListener("pointermove", (e) => {
+  if (MOVER) {
+    if (!MOVER.activo && Math.hypot(e.clientX - MOVER.x, e.clientY - MOVER.y) > 10) empezarMover();
+    if (MOVER.activo) { moverA(e.clientX, e.clientY); return; }
+  }
   if (GIRO.arrastre && modo === "lejos") {
     const a = GIRO.arrastre, ahora = performance.now(), dt = Math.max(1, ahora - a.t);
     const k = (2.4 * Math.PI) / Math.max(innerWidth, 600);   // ~ media vuelta por pantalla de ancho
@@ -366,6 +416,14 @@ function prepararMuebles(raiz, piezas, cajaVacio, pantallas = []) {
     if (m.id.startsWith("marco")) { caja.min.z -= 0.05; caja.max.z += 0.08; }
     return { ...m, caja, normal: new THREE.Vector3(...m.dir).normalize(), piezas: piezas.filter((p) => p.mueble === m.id) };
   }).filter(Boolean);
+  // Láminas colgadas en la pared de ladrillo: un «mueble» con su propia caja, que se mira de frente.
+  const lam = piezas.filter((p) => p.mueble === "lamina");
+  if (lam.length) {
+    const caja = new THREE.Box3();
+    lam.forEach((p) => caja.expandByObject(p.obj));
+    caja.expandByScalar(0.05);
+    MUEBLES.push({ id: "lamina", nombre: "Lámina · " + (lam[0].it.name || "").replace(/^láminas*/i, ""), caja, normal: new THREE.Vector3(0, 0, 1), piezas: lam });
+  }
   // El escritorio: sus dos monitores son un ordenador (lab/pantallas.js). Cada pantalla se toca como una pieza.
   if (pantallas.length) {
     const caja = new THREE.Box3();
@@ -439,9 +497,37 @@ function resumenEscritorio() {
     ${con.length ? `<div class="t-fila"><span>Ganancia en ventas</span><b class="${gan >= 0 ? "pos" : "neg"}">${gan >= 0 ? "+" : "−"}${fmt(Math.abs(gan))}${cst ? " · " + pct(gan / cst) : ""}</b></div>` : ""}`;
   tarjeta.classList.toggle("plegada", esMovil());
   tarjeta.classList.remove("sin-plegar");
+  ponerTirador();
   tarjeta.classList.remove("oculto");
   etiquetas.innerHTML = ""; ETIQ = [];
 }
+// Tamaño de la tarjeta: se arrastra su esquina de abajo a la derecha y todo (letra incluida) crece o encoge en
+// proporción (escala desde la esquina de arriba a la izquierda). Se guarda en el navegador.
+const ZOOM_MIN = 0.6, ZOOM_MAX = 1.5;
+let zoomTarjeta = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, +localStorage.getItem("hab-tarjeta-zoom") || 1));
+tarjeta.style.transform = `scale(${zoomTarjeta})`;
+function ponerTirador() {
+  const t = document.createElement("span");
+  t.className = "t-tamano"; t.title = "Arrastra para cambiar el tamaño"; t.setAttribute("aria-hidden", "true");
+  tarjeta.append(t);
+}
+let tirando = null;
+tarjeta.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest(".t-tamano")) return;
+  e.preventDefault(); e.stopPropagation();
+  tirando = { x: e.clientX, y: e.clientY, z0: zoomTarjeta, w0: tarjeta.getBoundingClientRect().width, h0: tarjeta.getBoundingClientRect().height };
+  e.target.setPointerCapture(e.pointerId);
+});
+tarjeta.addEventListener("pointermove", (e) => {
+  if (!tirando) return;
+  const t = tirando, f = Math.max((t.w0 + e.clientX - t.x) / t.w0, (t.h0 + e.clientY - t.y) / t.h0);
+  zoomTarjeta = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, t.z0 * f));
+  tarjeta.style.transform = `scale(${zoomTarjeta})`;
+});
+const soltarTirador = () => { if (!tirando) return; tirando = null; localStorage.setItem("hab-tarjeta-zoom", zoomTarjeta.toFixed(3)); };
+tarjeta.addEventListener("pointerup", soltarTirador);
+tarjeta.addEventListener("pointercancel", soltarTirador);
+tarjeta.addEventListener("click", (e) => { if (e.target.closest(".t-tamano")) e.stopPropagation(); }, true);
 // En el móvil la tarjeta va plegada (nombre y valor): tocando el nombre se despliega.
 tarjeta.addEventListener("click", (e) => { if (esMovil() && e.target.closest(".t-nombre")) tarjeta.classList.toggle("plegada"); });
 function resumen(m) {
@@ -453,35 +539,63 @@ function resumen(m) {
     <div class="t-fila"><span>${uds} pieza${uds === 1 ? "" : "s"}</span><b>${fmt0(valor)}</b></div>
     ${con.length ? `<div class="t-fila"><span>Ganancia</span><b class="${pl >= 0 ? "pos" : "neg"}">${pl >= 0 ? "+" : "−"}${fmt0(Math.abs(pl))}${pagado ? " · " + pct(pl / pagado) : ""}</b></div>` : ""}
     ${m.id === "vitrina" ? selectorLed() : ""}
-    <button type="button" class="t-anadir">+ Añadir pieza aquí</button>`;
+    ${opcMueble(m) ? '<button type="button" class="t-anadir">+ Añadir pieza aquí</button>' : ""}`;
   if (m.id === "vitrina") enganchaSelectorLed(tarjeta);
   tarjeta.classList.toggle("plegada", esMovil());
   tarjeta.classList.remove("sin-plegar");
-  tarjeta.querySelector(".t-anadir").addEventListener("click", () => abrirNuevaPieza(m));
+  const anadir = tarjeta.querySelector(".t-anadir");
+  if (anadir) anadir.addEventListener("click", () => abrirNuevaPieza(m));
+  ponerTirador();
   tarjeta.classList.remove("oculto");
-  // Una etiqueta de precio por pieza (las unidades de una misma pieza comparten etiqueta, como en la app).
-  const grupos = new Map();
-  for (const p of m.piezas) { if (!grupos.has(p.it)) grupos.set(p.it, []); grupos.get(p.it).push(p.obj); }
+  // Una etiqueta de precio por pieza (las unidades de una misma pieza comparten etiqueta, como en la app). Si en un
+  // hueco hay apiladas piezas distintas del mismo producto (compradas por separado), cada una lleva la suya, en
+  // fila bajo el montón: la de la caja de abajo a la izquierda.
+  const porPieza = new Map();
+  for (const p of m.piezas) {
+    if (!porPieza.has(p.it)) porPieza.set(p.it, new THREE.Box3());
+    porPieza.get(p.it).union(new THREE.Box3().setFromObject(p.obj));
+  }
+  const pilas = [];
+  for (const [it, caja] of porPieza) {
+    const encima = (c) => {
+      const solapeX = Math.min(c.max.x, caja.max.x) - Math.max(c.min.x, caja.min.x), solapeZ = Math.min(c.max.z, caja.max.z) - Math.max(c.min.z, caja.min.z);
+      const hueco = Math.max(c.min.y - caja.max.y, caja.min.y - c.max.y);
+      return solapeX > 0.5 * Math.min(c.max.x - c.min.x, caja.max.x - caja.min.x) && solapeZ > 0 && hueco < 0.015;
+    };
+    const pila = pilas.find((q) => encima(q.caja));
+    if (pila) { pila.caja.union(caja); pila.piezas.push({ it, y: caja.min.y }); } else pilas.push({ caja: caja.clone(), piezas: [{ it, y: caja.min.y }] });
+  }
   etiquetas.innerHTML = "";
-  ETIQ = [...grupos].map(([it, objs]) => {
-    const caja = new THREE.Box3();
-    objs.forEach((o) => caja.expandByObject(o));
-    const q = it.qty || 1, el = document.createElement("div");
-    el.className = "etiq";
-    el.textContent = (it.value == null ? "—" : fmt0(it.value * q)) + (q > 1 ? ` ×${q}` : "");
-    etiquetas.append(el);
-    return { el, punto: new THREE.Vector3((caja.min.x + caja.max.x) / 2, caja.min.y, (caja.min.z + caja.max.z) / 2) };
+  ETIQ = pilas.flatMap(({ caja, piezas }) => {
+    piezas.sort((a, b) => a.y - b.y);
+    const punto = new THREE.Vector3((caja.min.x + caja.max.x) / 2, caja.min.y, (caja.min.z + caja.max.z) / 2);
+    // Piezas del montón con el mismo precio de compra comparten etiqueta (×2); con precios distintos, una cada una.
+    const grupos = [];
+    for (const { it } of piezas) {
+      const g = grupos.find((g) => mismaCompra(g.it, it));
+      if (g) { g.q += it.qty || 1; g.v = g.v == null || it.value == null ? null : g.v + it.value * (it.qty || 1); }
+      else grupos.push({ it, q: it.qty || 1, v: it.value == null ? null : it.value * (it.qty || 1) });
+    }
+    return grupos.map(({ q, v }, i) => {
+      const el = document.createElement("div");
+      el.className = "etiq";
+      el.textContent = (v == null ? "—" : fmt0(v)) + (q > 1 ? ` ×${q}` : "");
+      etiquetas.append(el);
+      return { el, punto, dx: (i - (grupos.length - 1) / 2) * 64 };
+    });
   });
 }
 let ETIQ = [];
+// Dos piezas apiladas «son la misma compra» si costaron lo mismo (precio y forma de pago): una etiqueta y sin ↑ ↓.
+const mismaCompra = (a, b) => (a.paid ?? null) === (b.paid ?? null) && (a.paidMode || "") === (b.paidMode || "");
 const _v = new THREE.Vector3();
 function moverEtiquetas() {
-  const ver = modo === "mueble";
+  const ver = modo === "mueble" && !(MOVER && MOVER.activo);
   etiquetas.classList.toggle("oculto", !ver);
   if (!ver) return;
   for (const e of ETIQ) {
     _v.copy(e.punto).project(camara);
-    e.el.style.transform = `translate(${((_v.x + 1) / 2) * innerWidth}px, ${((1 - _v.y) / 2) * innerHeight + 6}px) translateX(-50%)`;
+    e.el.style.transform = `translate(${((_v.x + 1) / 2) * innerWidth + (e.dx || 0)}px, ${((1 - _v.y) / 2) * innerHeight + 6}px) translateX(-50%)`;
   }
 }
 // Vista de ordenador: la pantalla de frente llenando la ventana (con un margen arriba y abajo para el botón de
@@ -594,6 +708,11 @@ fPz.addEventListener("submit", async (e) => {
     cert: fPz.kind.value === "Graded" ? fPz.cert.value.replace(/s+/g, "") : "", qty: Math.max(1, parseInt(fPz.qty.value, 10) || 1),
     paid: fPz.pull.checked ? null : num(fPz.paid), pull: fPz.pull.checked, value: num(fPz.value), ref: fPz.ref.value.trim() };
   if (destino(p) !== muebleNuevo.id) { msgPz.textContent = "Esta pieza no va en este mueble"; return; }
+  // Si ya tienes ese producto: sin enlace, se usa el del primero; sin valor, su ficha de mercado (valor, historial).
+  const r = !p.ref && DATOS ? gemela(DATOS.items, p, "ref") : null;
+  if (r) Object.assign(p, { ref: r.ref, set: p.set || r.set || "" });
+  const g = p.value == null && DATOS ? gemela(DATOS.items, p) : null;
+  if (g) Object.assign(p, { value: g.value, history: g.history, source: g.source, sourceName: g.sourceName, ref: p.ref || g.ref || "", set: p.set || g.set || "" });
   const boton = fPz.querySelector(".primario");
   boton.disabled = true; msgPz.textContent = "";
   try {
@@ -646,6 +765,10 @@ $("salirCuenta").addEventListener("click", (e) => {
 let RAIZ = null, grupoCol = null;
 async function ponerPieza(it) {
   DATOS.items.push(it);
+  await remontar();
+}
+// Vuelve a montar las piezas en los muebles (pieza nueva o cambio de hueco) y repinta lo que depende de ellas.
+async function remontar() {
   const res = await montarColeccion(escena, RAIZ, renderer, DATOS);
   aligerar(res.grupo);
   if (grupoCol) escena.remove(grupoCol);
@@ -742,11 +865,12 @@ function irPieza(p, historia = true, dur = 800) {
 // cosas: [{ x, caja }] → x en el orden en que se ven mirando desde normal.
 function ordenVisto(cosas, normal) {
   const derecha = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), normal).normalize();
-  const l = cosas.map((o) => { const c = o.caja.getCenter(new THREE.Vector3()); return { x: o.x, alto: c.y, lado: c.dot(derecha) }; });
-  l.sort((a, b) => b.alto - a.alto);
+  const l = cosas.map((o) => { const c = o.caja.getCenter(new THREE.Vector3()); return { x: o.x, alto: c.y, fila: o.fila ?? c.y, lado: c.dot(derecha) }; });
+  l.sort((a, b) => b.fila - a.fila);
   const filas = [];
-  for (const e of l) { const f = filas.find((f) => Math.abs(f[0].alto - e.alto) < 0.12); f ? f.push(e) : filas.push([e]); }
-  return filas.flatMap((f) => f.sort((a, b) => a.lado - b.lado)).map((e) => e.x);
+  for (const e of l) { const f = filas.find((f) => Math.abs(f[0].fila - e.fila) < 0.12); f ? f.push(e) : filas.push([e]); }
+  // En una pila (misma columna) se va de abajo arriba: primero la caja de abajo y luego la de encima.
+  return filas.flatMap((f) => f.sort((a, b) => (Math.abs(a.lado - b.lado) < 0.04 ? a.alto - b.alto : a.lado - b.lado))).map((e) => e.x);
 }
 function vecinos() {
   if (!actual) return [];
@@ -755,7 +879,24 @@ function vecinos() {
     if (!grupos.has(p.it)) grupos.set(p.it, { x: p, caja: new THREE.Box3() });
     grupos.get(p.it).caja.expandByObject(p.obj);
   }
-  return ordenVisto([...grupos.values()], actual.normal);
+  // Montones: una caja apoyada justo encima de otra (misma columna) va en la pila de la de abajo. A los lados se
+  // recorren los montones (se entra por la caja de abajo); arriba y abajo, las cajas de un mismo montón.
+  const derecha = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), actual.normal).normalize();
+  const lado = (g) => g.caja.getCenter(new THREE.Vector3()).dot(derecha);
+  const gs = [...grupos.values()].sort((a, b) => a.caja.min.y - b.caja.min.y), bases = [];
+  for (const g of gs) {
+    const abajo = gs.find((h) => h !== g && h.base && Math.abs(h.caja.max.y - g.caja.min.y) < 0.03 && Math.abs(lado(h) - lado(g)) < 0.04);
+    g.base = abajo ? abajo.base : g;
+    if (abajo) { if (!g.base.pila.some((q) => mismaCompra(q.it, g.x.it))) g.base.pila.push(g.x); } else { g.pila = [g.x]; bases.push(g); }
+  }
+  for (const g of gs) { g.x.pila = g.base.pila; g.x.baseMonton = g.base.x; }
+  return ordenVisto(bases, actual.normal);
+}
+// Montón de la pieza abierta (de abajo arriba) y su posición en él.
+function enPila() {
+  const l = vecinos(), yo = actual.piezas.find((p) => p.it === piezaSel.it), base = yo && yo.baseMonton;
+  const pila = base ? base.pila : [];
+  return { l, base, pila, j: pila.findIndex((q) => mismaCompra(q.it, piezaSel.it) && (q.it === piezaSel.it || !pila.some((r) => r.it === piezaSel.it))) };
 }
 // Los cuadros de la pared también se recorren entre sí (los demás muebles no): Pokémon, Dragon Ball y Fútbol.
 const esCuadro = (m) => !!m && m.id.startsWith("marco");
@@ -783,22 +924,28 @@ function cuadroVertical(dir) {
 }
 function flechas() {
   let l = [], i = -1;
-  if (enPieza()) { l = vecinos(); i = piezaSel ? l.findIndex((p) => p.it === piezaSel.it) : -1; }
+  let pilaV = null;
+  if (enPieza() && piezaSel) { const e = enPila(); l = e.l; i = l.indexOf(e.base); if (e.pila.length > 1) pilaV = e; }
   else if (enCuadro()) { l = cuadros(); i = l.indexOf(actual); }
   const ver = l.length > 1 && i >= 0;
   btnAnt.classList.toggle("oculto", !ver); btnSig.classList.toggle("oculto", !ver);
   btnAnt.disabled = !ver || i === 0; btnSig.disabled = !ver || i === l.length - 1;
-  // Arriba y abajo solo entre cuadros; si no hay ninguno en esa dirección, la flecha sale apagada.
-  const vert = enCuadro() && l.length > 1;
+  // Arriba y abajo: entre cuadros, o entre las cajas de un montón; si no hay nada en esa dirección, la flecha sale apagada.
+  const vert = (enCuadro() && l.length > 1) || !!pilaV;
   btnArr.classList.toggle("oculto", !vert); btnAbj.classList.toggle("oculto", !vert);
-  btnArr.disabled = !vert || !cuadroVertical(-1); btnAbj.disabled = !vert || !cuadroVertical(1);
+  btnArr.classList.toggle("en-pila", !!pilaV); btnAbj.classList.toggle("en-pila", !!pilaV);
+  if (pilaV) { btnArr.disabled = pilaV.j >= pilaV.pila.length - 1; btnAbj.disabled = pilaV.j <= 0; }
+  else { btnArr.disabled = !vert || !cuadroVertical(-1); btnAbj.disabled = !vert || !cuadroVertical(1); }
   if (movilAbierto()) [btnAnt, btnSig, btnArr, btnAbj].forEach((b) => b.classList.add("oculto"));
 }
 function irVecino(paso) {
   if (formAbierto()) return;
   if (modo === "mueble" && esCuadro(actual)) return irCuadro(paso);
   if (modo !== "pieza" || !piezaSel) return;
-  const l = vecinos(), i = l.findIndex((p) => p.it === piezaSel.it), q = l[i + paso];
+  const { l, base } = enPila(), q = l[l.indexOf(base) + paso];
+  irPiezaVecina(q);
+}
+function irPiezaVecina(q) {
   if (!q) return;
   // Se cambia de pieza sin abrir otro paso: «Volver» sigue llevando al mueble.
   ficha.classList.add("oculto");
@@ -817,7 +964,9 @@ function irCuadro(paso) {
   volarACuadro(l[l.indexOf(actual) + paso]);
 }
 function irVertical(dir) {
-  if (formAbierto() || modo !== "mueble") return;
+  if (formAbierto()) return;
+  if (modo === "pieza" && piezaSel) { const { pila, j } = enPila(); if (j >= 0) irPiezaVecina(pila[j - dir]); return; }
+  if (modo !== "mueble") return;
   const m = cuadroVertical(dir);
   if (m) vinoVertical = { desde: actual, a: m, dir };
   volarACuadro(m);
@@ -940,6 +1089,9 @@ new GLTFLoader().load(MODELO, (gltf) => {
     }
   });
   escena.add(raiz);
+  // Ventana «real»: sin el panel de cielo liso del modelo, por el cristal se ve el fondo de verdad (el atardecer
+  // de Miami que rodea la habitación).
+  { const cielo = raiz.getObjectByName("Cielo"); if (cielo) cielo.visible = false; }
   for (const l of LED.luces) escena.add(l);
   ponerLed("#" + LED.color.getHexString(), false);
   // Canto de cada pared de cristal: el contorno de su caja, que solo se ve cuando la pared se funde.

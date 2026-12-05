@@ -66,37 +66,96 @@ function mini(x, ctx, it, x0, y0, lado) {
   if (c) { x.save(); redondo(x, x0, y0, lado, lado, 8); x.clip(); x.drawImage(c, x0 + 3, y0 + 3, lado - 6, lado - 6); x.restore(); }
   else { x.beginPath(); x.arc(x0 + lado / 2, y0 + lado / 2, 5, 0, 7); x.fillStyle = CATC[catDe(it)] || TENUE; x.fill(); }
 }
-// Gráfica de líneas: series = [{ puntos: [v…], color, discontinua, relleno }], con eje de importes a la izquierda.
-function grafica(x, gx, gy, gw, gh, series, fechas) {
+// Gráfica de líneas: series = [{ puntos: [v…], color, nombre, discontinua, relleno, escalon }], con eje de importes
+// redondo a la izquierda. Con fechas (AAAA-MM-DD, una por punto) cada punto va en su día real y el eje rotula días,
+// semanas o meses según el periodo; al pasar el ratón (ordenador) sale una línea con la ficha de ese día.
+// opts: { fin: rotula el último valor de cada serie a la derecha; ganancia: la ficha añade última serie − primera }.
+let PINTA = null;   // el ordenador que se está pintando (para la ficha al pasar el ratón)
+const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"];
+const dia = (d) => new Date(d + "T12:00:00");
+const fechaLarga = (d) => { const t = dia(d); return `${t.getDate()} ${MESES[t.getMonth()]} ${t.getFullYear()}`; };
+function pasoRedondo(rango, marcas) {
+  const bruto = rango / marcas, e = Math.pow(10, Math.floor(Math.log10(bruto))), m = bruto / e;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * e;
+}
+function grafica(x, gx, gy, gw, gh, series, fechas, opts = {}) {
   const todos = series.flatMap((s) => s.puntos);
   if (!todos.length) return;
+  const conFechas = fechas && fechas.length === Math.max(...series.map((s) => s.puntos.length));
+  if (opts.fin) gw -= 92;   // sitio para rotular el último valor
+  // Eje de importes: marcas redondas (1, 2, 2,5 o 5 × 10ⁿ) que abarcan los datos con un poco de aire.
   let lo = Math.min(...todos), hi = Math.max(...todos);
-  if (lo === hi) { lo *= 0.9; hi = hi * 1.1 || 1; }
-  const sp = hi - lo; lo = Math.max(0, lo - sp * 0.1); hi += sp * 0.1;
+  if (lo === hi) { lo = lo * 0.9; hi = hi * 1.1 || 1; }
+  const paso = pasoRedondo(hi - lo, 4);
+  lo = Math.max(0, Math.floor((lo - (hi - lo) * 0.05) / paso) * paso); hi = Math.ceil((hi + (hi - lo) * 0.05) / paso) * paso;
   const n = Math.max(...series.map((s) => s.puntos.length));
-  const px = (i) => (n === 1 ? gx + gw / 2 : gx + (gw * i) / (n - 1)), py = (v) => gy + gh - (gh * (v - lo)) / (hi - lo);
+  const t0 = conFechas ? dia(fechas[0]).getTime() : 0, t1 = conFechas ? dia(fechas[fechas.length - 1]).getTime() : 0;
+  const px = (i) => (conFechas ? (t1 === t0 ? gx + gw / 2 : gx + (gw * (dia(fechas[i]).getTime() - t0)) / (t1 - t0)) : n === 1 ? gx + gw / 2 : gx + (gw * i) / (n - 1));
+  const pt = (t) => gx + (gw * (t - t0)) / (t1 - t0 || 1);
+  const py = (v) => gy + gh - (gh * (v - lo)) / (hi - lo);
   x.lineWidth = 1.5;
-  for (let k = 0; k <= 3; k++) {
-    const v = lo + ((hi - lo) * k) / 3, y = py(v);
-    x.strokeStyle = LINEA; x.beginPath(); x.moveTo(gx, y); x.lineTo(gx + gw, y); x.stroke();
-    texto(x, fmt0(v), gx - 10, y + 6, { size: 15, color: TENUE, alin: "right" });
+  for (let v = lo; v <= hi + paso / 2; v += paso) {
+    const y = py(v);
+    x.strokeStyle = v === lo ? "rgba(255,255,255,.2)" : LINEA; x.beginPath(); x.moveTo(gx, y); x.lineTo(gx + gw, y); x.stroke();
+    texto(x, fmt0(v), gx - 12, y + 6, { size: 15, color: TENUE, alin: "right" });
   }
-  if (fechas && fechas.length) {
+  // Eje de fechas: días (hasta 10), lunes de cada semana (hasta 70) o el 1 de cada mes; el año, al cambiar.
+  if (conFechas && t1 > t0) {
+    const dias = (t1 - t0) / 864e5, marcas = [];
+    const d = new Date(t0); d.setHours(12, 0, 0, 0);
+    if (dias <= 10) for (; d.getTime() <= t1; d.setDate(d.getDate() + 1)) marcas.push([d.getTime(), `${d.getDate()} ${MESES[d.getMonth()]}`]);
+    else if (dias <= 70) { d.setDate(d.getDate() + ((8 - d.getDay()) % 7)); for (; d.getTime() <= t1; d.setDate(d.getDate() + 7)) marcas.push([d.getTime(), `${d.getDate()} ${MESES[d.getMonth()]}`]); }
+    else { d.setDate(1); d.setMonth(d.getMonth() + 1); for (; d.getTime() <= t1; d.setMonth(d.getMonth() + 1)) marcas.push([d.getTime(), MESES[d.getMonth()] + (d.getMonth() === 0 ? " " + d.getFullYear() : "")]); }
+    let ult = -1e9;
+    for (const [t, et] of marcas) {
+      const X = pt(t), w = ancho(x, et, 15);
+      x.strokeStyle = "rgba(255,255,255,.22)"; x.beginPath(); x.moveTo(X, gy + gh); x.lineTo(X, gy + gh + 7); x.stroke();
+      if (X - w / 2 > ult + 14 && X + w / 2 <= gx + gw + 40) { texto(x, et, X, gy + gh + 28, { size: 15, color: "#b9c3d8", alin: "center" }); ult = X + w / 2; }
+    }
+  } else if (fechas && fechas.length) {
     texto(x, fechaCorta(fechas[0]), gx, gy + gh + 26, { size: 15, color: TENUE });
     if (fechas.length > 1) texto(x, fechaCorta(fechas[fechas.length - 1]), gx + gw, gy + gh + 26, { size: 15, color: TENUE, alin: "right" });
   }
+  const linea = (s) => { x.beginPath(); s.puntos.forEach((v, i) => { if (!i) x.moveTo(px(i), py(v)); else { if (s.escalon) x.lineTo(px(i), py(s.puntos[i - 1])); x.lineTo(px(i), py(v)); } }); };
   for (const s of series) {
     if (!s.puntos.length) continue;
     if (s.relleno && s.puntos.length > 1) {
       const g = x.createLinearGradient(0, gy, 0, gy + gh); g.addColorStop(0, s.color + "55"); g.addColorStop(1, s.color + "00");
-      x.beginPath(); s.puntos.forEach((v, i) => (i ? x.lineTo(px(i), py(v)) : x.moveTo(px(i), py(v))));
-      x.lineTo(px(s.puntos.length - 1), gy + gh); x.lineTo(px(0), gy + gh); x.closePath(); x.fillStyle = g; x.fill();
+      linea(s); x.lineTo(px(s.puntos.length - 1), gy + gh); x.lineTo(px(0), gy + gh); x.closePath(); x.fillStyle = g; x.fill();
     }
     x.strokeStyle = s.color; x.lineWidth = s.discontinua ? 2.5 : 4; x.lineJoin = "round"; x.setLineDash(s.discontinua ? [8, 8] : []);
-    x.beginPath(); s.puntos.forEach((v, i) => (i ? x.lineTo(px(i), py(v)) : x.moveTo(px(i), py(v)))); x.stroke();
-    x.setLineDash([]);
+    linea(s); x.stroke(); x.setLineDash([]);
+    // En escalones, un punto el día que sube (una compra).
+    if (s.escalon) s.puntos.forEach((v, i) => { if (i && v > s.puntos[i - 1]) { x.beginPath(); x.arc(px(i), py(v), 5, 0, 7); x.fillStyle = s.color; x.fill(); } });
     const u = s.puntos.length - 1;
     if (!s.discontinua) { x.beginPath(); x.arc(px(u), py(s.puntos[u]), 7, 0, 7); x.fillStyle = s.color; x.fill(); }
+  }
+  // Último valor de cada serie, a la derecha (sin pisarse).
+  if (opts.fin) {
+    const ets = series.filter((s) => s.puntos.length).map((s) => ({ s, y: py(s.puntos[s.puntos.length - 1]) + 6 })).sort((a, b) => a.y - b.y);
+    for (let k = 1; k < ets.length; k++) ets[k].y = Math.max(ets[k].y, ets[k - 1].y + 22);
+    for (const { s, y } of ets) texto(x, fmt0(s.puntos[s.puntos.length - 1]), px(s.puntos.length - 1) + 14, y, { size: s.discontinua ? 15 : 17, peso: s.discontinua ? 500 : 700, color: s.color });
+  }
+  // Ficha del día bajo el ratón.
+  if (conFechas && PINTA) {
+    const k = PINTA.grafs.length;
+    PINTA.grafs.push({ x0: gx - 8, x1: gx + gw + 8, y0: gy, y1: gy + gh + 10, xs: fechas.map((_, i) => px(i)) });
+    const cr = PINTA.cruz;
+    if (cr && cr.g === k && cr.i < n) {
+      const i = cr.i, X = px(i);
+      x.strokeStyle = "rgba(255,255,255,.4)"; x.lineWidth = 1.5; x.beginPath(); x.moveTo(X, gy); x.lineTo(X, gy + gh); x.stroke();
+      for (const s of series) if (s.puntos[i] != null) { x.beginPath(); x.arc(X, py(s.puntos[i]), 7, 0, 7); x.fillStyle = s.color; x.fill(); x.strokeStyle = "#0b1120"; x.lineWidth = 3; x.stroke(); }
+      const filas = [[fechaLarga(fechas[i]), TINTA, 700]];
+      for (const s of [...series].reverse()) if (s.nombre && s.puntos[i] != null) filas.push([`${s.nombre}  ${fmt(Math.round(s.puntos[i] * 100) / 100)}`, s.color, 600]);
+      if (opts.ganancia && series.length > 1) {
+        const d = series[series.length - 1].puntos[i] - series[0].puntos[i];
+        filas.push([`${opts.ganancia}  ${signo(d)}${fmt(Math.round(Math.abs(d) * 100) / 100)}`, colorDe(d), 700]);
+      }
+      const bw = Math.max(...filas.map(([t, , p]) => ancho(x, t, 17, p))) + 32, bh = 22 + filas.length * 28;
+      let bx = X + 16; if (bx + bw > gx + gw + 90) bx = X - 16 - bw;
+      redondo(x, bx, gy + 6, bw, bh, 12); x.fillStyle = "rgba(14,20,38,.96)"; x.fill(); x.strokeStyle = "rgba(255,255,255,.16)"; x.lineWidth = 1.5; x.stroke();
+      filas.forEach(([t, c, p], j) => texto(x, t, bx + 16, gy + 6 + 34 + j * 28, { size: 17, peso: p, color: c }));
+    }
   }
 }
 function leyenda(x, px, py, items) {
@@ -136,8 +195,10 @@ function serie(items) {
   return fechas.map((d) => {
     let value = 0, invested = 0;
     for (const it of items) {
-      const h = hist(it).filter((p) => p.d <= d); if (!h.length) continue;
-      const q = it.qty || 1; value += h[h.length - 1].v * q; if (it.paid != null) invested += it.paid * q;
+      // Lo invertido cuenta desde que tienes la pieza (su primer precio o, si aún no tiene, el día que la añadiste).
+      const h = hist(it).filter((p) => p.d <= d), q = it.qty || 1;
+      if (it.paid != null && (h.length || (it.added && it.added <= d))) invested += it.paid * q;
+      if (h.length) value += h[h.length - 1].v * q;
     }
     return { d, value, invested };
   });
@@ -189,7 +250,7 @@ function resumen(x, D, ctx) {
     redondo(x, 48, y + 32, Math.max(10, (552 * val) / tot), 10, 5); x.fillStyle = CATC[k]; x.fill();
   });
   texto(x, "Valor en el tiempo", 690, y0, { size: 22, peso: 600 });
-  if (s.length) grafica(x, 760, y0 + 34, W - 48 - 760, H - 40 - (y0 + 34) - 30, [{ puntos: s.map((p) => p.invested), color: "#8d9bb8", discontinua: true }, { puntos: s.map((p) => p.value), color: VERDE, relleno: true }], s.map((p) => p.d));
+  if (s.length) grafica(x, 760, y0 + 34, W - 48 - 760, H - 40 - (y0 + 34) - 30, [{ puntos: s.map((p) => p.invested), color: "#8d9bb8", discontinua: true, escalon: true, nombre: "Invertido" }, { puntos: s.map((p) => p.value), color: VERDE, relleno: true, nombre: "Valor" }], s.map((p) => p.d), { fin: true, ganancia: "Ganancia" });
   else texto(x, "Aún no hay historial de precios", 690, y0 + 50, { size: 18, color: TENUE });
 }
 
@@ -268,7 +329,7 @@ function evolucion(x, D, ctx) {
   // Gráfica del periodo.
   const v = ventana(s, rango === "all" ? "all" : +rango), gy = cy + 104 + 34;
   texto(x, `Valor · ${RANGOS.find((r) => r[0] === rango)[1].toLowerCase()}`, 48, gy, { size: 20, peso: 600 });
-  if (v.length) grafica(x, 118, gy + 22, 660, H - 52 - (gy + 22), [{ puntos: v.map((p) => p.invested), color: "#8d9bb8", discontinua: true }, { puntos: v.map((p) => p.value), color: col, relleno: true }], v.map((p) => p.d));
+  if (v.length) grafica(x, 118, gy + 22, 660, H - 66 - (gy + 22), [{ puntos: v.map((p) => p.invested), color: "#8d9bb8", discontinua: true, escalon: true, nombre: "Invertido" }, { puntos: v.map((p) => p.value), color: col, relleno: true, nombre: "Valor" }], v.map((p) => p.d), { fin: true, ganancia: "Ganancia" });
   leyenda(x, 118, H - 6, [["Valor de mercado", col], ["Invertido", "#8d9bb8", true]]);
   // Las que más se mueven en el periodo, con su miniatura.
   const dias = rango === "all" ? "all" : +rango;
@@ -289,7 +350,7 @@ const DIBUJO = { resumen, ventas, objetivos, evolucion };
 // --- El navegador ---
 function navegador(c, ctx, D) {
   const x = c.getContext("2d"), tab = ctx.tab, sobre = ctx.hover, arr = ctx.arrastre;
-  ctx.zonas = [];
+  ctx.zonas = []; ctx.grafs = []; PINTA = ctx;
   x.setTransform(ESCALA, 0, 0, ESCALA, 0, 0);
   x.textBaseline = "alphabetic";
   const g = x.createLinearGradient(0, CONT, 0, H); g.addColorStop(0, "#111a33"); g.addColorStop(1, "#070b14");
@@ -369,8 +430,8 @@ export function montarPantallas(escena, D, estado = {}, miniatura = null) {
     const pc = {
       solo, tab: !solo && PESTANAS.some((p) => p.id === guardado.tab) ? guardado.tab : inicial,
       evo: { rango: "30", cat: "todas", ...(guardado.evo || {}) },
-      hover: null, arrastre: null, zonas: [],
-      pintar() { navegador(c, pc, D); t.needsUpdate = true; },
+      hover: null, arrastre: null, zonas: [], grafs: [], cruz: null,
+      pintar() { navegador(c, pc, D); PINTA = null; t.needsUpdate = true; },
       // Miniaturas: la primera vez se piden y, al llegar, se vuelve a pintar.
       miniatura(it) {
         if (!miniatura) return null;
@@ -389,6 +450,11 @@ export function montarPantallas(escena, D, estado = {}, miniatura = null) {
       zona(uv) { return uv ? zona(pc, uv.x * W, (1 - uv.y) * H) : null; },
       sobre(uv) {
         if (pc.arrastre) return true;
+        // Ratón sobre una gráfica con fechas: la ficha del día más cercano.
+        const gx = uv ? uv.x * W : -1, gy = uv ? (1 - uv.y) * H : -1, kg = (pc.grafs || []).findIndex((g) => gx >= g.x0 && gx <= g.x1 && gy >= g.y0 && gy <= g.y1);
+        let cruz = null;
+        if (kg >= 0) { const xs = pc.grafs[kg].xs; let b = 0; xs.forEach((v, i) => { if (Math.abs(v - gx) < Math.abs(xs[b] - gx)) b = i; }); cruz = { g: kg, i: b }; }
+        if (JSON.stringify(cruz) !== JSON.stringify(pc.cruz)) { pc.cruz = cruz; pc.pintar(); }
         const z = pc.zona(uv), k = z ? JSON.stringify(z) : "";
         if (k !== (pc.hover ? JSON.stringify(pc.hover) : "")) { pc.hover = z; pc.pintar(); }
         return !!z && !(z.tab && z.tab === pc.tab);

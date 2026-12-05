@@ -269,7 +269,7 @@ a{color:var(--lime)}
 .info h2{font-size:clamp(24px,4vw,34px);font-weight:800;line-height:1.08}
 .tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .tags .tag{line-height:1.5}
-.valuebox{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
+.valuebox{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .valuebox .v{font-family:var(--display);font-weight:800;font-size:clamp(38px,6vw,52px);line-height:.95;letter-spacing:-.03em}
 .valuebox .u{font-size:13px;color:var(--muted)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px}

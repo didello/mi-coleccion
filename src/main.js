@@ -32,13 +32,17 @@ const isVarios=it=>!it.pending&&it.cat!=="videojuegos"&&(isSealed(it)||!CARDCATS
 // h: alto del lienzo (× --ih); b: cuánto baja el lienzo para que la caja se apoye en la balda (× --ih).
 const MODELS3D=[
   {re:/juke[\s-]*box|game music collection/i,src:"modelos/gameboy-jukebox.glb",orbit:"-24deg 76deg auto",big:"-28deg 72deg auto",ar:1,h:1.5,b:.24},
+  // La de Espeon (Day) antes que la de Umbreon (Night): las dos dicen «UPC» y «30th».
+  {re:/(?=.*(\bupc\b|ultra[\s-]*premium))(?=.*30th)(?=.*(espeon|\bday\b))/i,src:"modelos/upc-30th-espeon.glb",orbit:"-22deg 82deg 0.664m",big:"-25deg 76deg auto",ar:2.1,h:1.2,b:.08},
   {re:/(\bupc\b|ultra[\s-]*premium).*30th|30th.*(\bupc\b|ultra[\s-]*premium)/i,src:"modelos/upc-30th.glb",orbit:"-22deg 82deg 0.664m",big:"-25deg 76deg auto",ar:2.1,h:1.2,b:.08},
   // Mismas medidas y encuadre que la UPC 30th, para que en la vitrina queden iguales.
   {re:/(\bupc\b|ultra[\s-]*premium).*charizard|charizard.*(\bupc\b|ultra[\s-]*premium)/i,src:"modelos/upc-charizard.glb",orbit:"-22deg 82deg 0.664m",big:"-25deg 76deg auto",ar:2.1,h:1.2,b:.08},
   // ETB Pokémon Center 30th: misma cámara que las UPC, así sale a escala real (más pequeña) y bajada hasta la balda.
   {re:/(elite[\s-]*trainer[\s-]*box|\betb\b).*30th|30th.*(elite[\s-]*trainer[\s-]*box|\betb\b)/i,src:"modelos/etb-30th.glb",orbit:"-22deg 82deg 0.664m",big:"-25deg 76deg auto",ar:1.2,h:1.2,b:.225},
   // ETB Pokémon Center Chaos Rising: la misma caja que la 30th (mismas medidas y encuadre) con sus caras (blender/etb-chaos-rising).
-  {re:/(elite[\s-]*trainer[\s-]*box|\betb\b).*chaos[\s-]*rising|chaos[\s-]*rising.*(elite[\s-]*trainer[\s-]*box|\betb\b)/i,src:"modelos/etb-chaos-rising.glb",orbit:"-22deg 82deg 0.664m",big:"-25deg 76deg auto",ar:1.2,h:1.2,b:.225}];
+  {re:/(elite[\s-]*trainer[\s-]*box|\betb\b).*chaos[\s-]*rising|chaos[\s-]*rising.*(elite[\s-]*trainer[\s-]*box|\betb\b)/i,src:"modelos/etb-chaos-rising.glb",orbit:"-22deg 82deg 0.664m",big:"-25deg 76deg auto",ar:1.2,h:1.2,b:.225},
+  // Lámina de MinaLima (Harry Potter Chicago): papel con su cara y su trasera en su funda (blender/lamina-chicago/hacer-glb.mjs).
+  {re:/minalima.*chicago|harry\s*potter.*chicago/i,src:"modelos/lamina-chicago.glb",orbit:"0deg 90deg auto",big:"-18deg 86deg auto",ar:.75,h:1.2,b:.1}];
 // Versión de los modelos: súbela al regenerar un .glb, porque la app los guarda en caché y si no seguiría mostrando el viejo.
 const MODELS_V="15";
 const modelUrl=f=>import.meta.env.BASE_URL+f+"?v="+MODELS_V;
@@ -510,7 +514,7 @@ function renderStage(){const it=state.items.find(i=>i.id===state.sel);if(!it)ret
   if(isPS1(it)){const mv=$("stage").querySelector("model-viewer");needMV().then(()=>import("./caja3d.js")).then(m=>m.dressCase(mv,cajaData(it))).catch(e=>console.error(e));
     if(JUEGOS3D.some(j=>j.re.test(it.name||""))){$("dOff").parentElement.hidden=true;$("imgsrc").textContent="Caja 3D hecha a partir de las fotos del juego";return}}
   if(isGraded(it)){const mv=$("stage").querySelector("model-viewer");needMV().then(()=>import("./slab3d.js")).then(m=>m.dressSlab(mv,slabData(it))).catch(e=>console.error(e))}
-  if(model3d(it)){$("dOff").parentElement.hidden=true;$("imgsrc").textContent="Modelo 3D hecho a partir de las fotos de la caja";return}
+  if(model3d(it)){$("dOff").parentElement.hidden=true;$("imgsrc").textContent="Modelo 3D hecho a partir de las fotos de la "+(it.cat==="arte"?"lámina":"caja");return}
   $("dOff").parentElement.hidden=false;
   $("imgsrc").textContent=!eff?"Sin imagen todavía. Sube una foto de tu copia.":eff.kind==="off"?`Imagen oficial · ${md.src||"referencia"}${s.mine?"":" · aún no has subido tu foto"}`:`Mi copia${s.off?"":" · no hay imagen oficial de esta versión exacta"}`;
   applyFlip();bindTilt();
@@ -696,6 +700,12 @@ $("addSave").addEventListener("click",async()=>{
   const num=id=>{const v=parseFloat($(id).value);return isNaN(v)?null:v};const val=num("fVal"),today=new Date().toISOString().slice(0,10);
   const doc={name,cat:$("fCat").value,kind:$("fKind").value,set:$("fSet").value.trim(),grade:$("fGrade").value.trim(),cert:$("fCert").value.replace(/\s+/g,""),qty:Math.max(1,parseInt($("fQty").value,10)||1),paid:num("fPaid"),value:val,source:"manual",sourceName:val==null?"Pendiente de buscar referencia":"Valor puesto a mano",ref:$("fRef").value.trim(),history:val==null?[]:[{d:today,v:val}],added:today,updated:today};
   if($("fPull").checked){doc.paidMode="pull";doc.paid=null}
+  // Producto repetido (mismo nombre, tipo y nota): sin enlace, el del primero que lo tenga; sin valor, su valor e historial.
+  const same=o=>!o.sold&&(o.name||"").trim().toLowerCase()===name.toLowerCase()&&(o.kind||"")===doc.kind&&(o.grade||"")===doc.grade;
+  const twins=state.items.filter(same).sort((a,b)=>String(b.updated||"").localeCompare(String(a.updated||"")));
+  const wRef=twins.find(o=>o.ref),wVal=twins.find(o=>o.value!=null);
+  if(!doc.ref&&wRef){doc.ref=wRef.ref;if(!doc.set)doc.set=wRef.set||""}
+  if(doc.value==null&&wVal)Object.assign(doc,{value:wVal.value,history:wVal.history||[],source:wVal.source,sourceName:wVal.sourceName});
   try{await db.collection("items").add(doc);$("addForm").reset();$("fQty").value=1;addKinds();$("addPanel").hidden=true;toast("Producto añadido")}catch(err){toast(err&&err.code==="quota_exceeded"?"La colección está llena.":"No se pudo guardar. Inténtalo otra vez.")}
 });
 

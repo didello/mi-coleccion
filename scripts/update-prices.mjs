@@ -122,8 +122,21 @@ for (const row of items) {
   const it = { ...row.data };
   let value = it.value ?? null;
 
+  // Producto repetido sin enlace: el enlace del primero que lo tenga (mismo dueño, nombre, tipo y nota).
+  if (!it.ref && !it.pending) {
+    const key = (d) => [(d.name || "").trim().toLowerCase(), d.kind || "", d.grade || ""].join("|");
+    const twin = items.find((r) => r !== row && r.user_id === row.user_id && r.data.ref && key(r.data) === key(it));
+    if (twin) {
+      it.ref = twin.data.ref;
+      if (!it.set && twin.data.set) it.set = twin.data.set;
+      delete it.priceNote;
+      if (it.value == null) { it.source = "manual"; it.sourceName = "Pendiente de buscar referencia"; }
+      console.log(`  ${it.name}: enlace del mismo producto que ya tenías → ${it.ref}`);
+    }
+  }
+
   // Piezas nuevas sin enlace: se busca su ficha en PriceCharting una sola vez.
-  let justLinked = false;
+  let justLinked = !!it.ref && it.ref !== row.data.ref && value != null; // enlace heredado con valor puesto a mano: se vigila
   if (!it.ref && !it.pending && !it.linkSearch && canSearchGuide(it) && (it.source === "manual" || it.source === "ebay")) {
     await sleep(1500);
     const found = await findGuideUrl(it).then(

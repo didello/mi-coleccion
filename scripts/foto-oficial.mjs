@@ -33,7 +33,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_SECRET_KEY, { auth: { persistSess
 const q = BUSCAR.trim().toLowerCase();
 const { data: rows, error } = await sb.from("documents").select("user_id,id,data").eq("collection", "items");
 if (error) throw error;
-const found = rows.filter((r) => (r.data.name || "").toLowerCase().includes(q));
+const found = rows.filter((r) => !r.data.sold && (r.data.name || "").toLowerCase().includes(q)); // las vendidas ya no se tocan
 
 for (const r of found) {
   const { data: m } = await sb
