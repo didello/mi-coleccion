@@ -29,6 +29,10 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        // La versión nueva se activa sola en cuanto se instala (con injectRegister: false el plugin no lo pone):
+        // la web, que la registra en modo autoUpdate (src/habitacion.js), se recarga ya con ella.
+        skipWaiting: true,
+        clientsClaim: true,
         // La habitación (modelo, luz de la vitrina, fondo) pesa mucho para instalarla entera: se guarda al verla.
         globIgnores: ["habitacion/**"],
         navigateFallback: "index.html",
