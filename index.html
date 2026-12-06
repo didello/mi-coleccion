@@ -24,9 +24,9 @@
     #fondo > div { position: absolute; pointer-events: none; }
     .f-foto { inset: 0; background: url(/habitacion/fondos/miami-bahia.webp) 50% 58% / cover no-repeat;
       filter: saturate(1.25) brightness(.78) contrast(1.05) sepia(.25) hue-rotate(-12deg); }
-    /* En horizontal la foto (vertical, horizonte a media altura) se encuadra para que el horizonte quede algo por debajo
-       del centro de la pantalla y se vea la ciudad. */
-    @media (min-aspect-ratio: 1/1) { .f-foto { background-position: 50% 48%; } }
+    /* En horizontal la foto (vertical, horizonte a media altura) se encuadra para que el horizonte quede algo por encima
+       del centro de la pantalla (hacia el 40 %) y se vea bien la ciudad; el sol, justo encima del horizonte. */
+    @media (min-aspect-ratio: 1/1) { .f-foto { background-position: 50% 58%; } .f-sol { top: 34%; } }
     .f-foto-capa { inset: 0; background: linear-gradient(rgba(60,30,110,.65) 0%, rgba(200,70,110,.45) 32%, rgba(255,140,70,.42) 52%, rgba(60,30,60,.35) 70%, rgba(15,10,30,.55) 100%); mix-blend-mode: multiply; }
     .f-sol { left: 62%; top: 44%; width: 46vmin; height: 46vmin; transform: translate(-50%, -50%); border-radius: 50%;
       background: radial-gradient(circle, rgba(255,214,150,.75) 0%, rgba(255,160,90,.35) 30%, rgba(255,120,80,0) 70%); mix-blend-mode: screen; }
