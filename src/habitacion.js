@@ -10,6 +10,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { abrirMovil, cerrarMovil, repintarMovil, movilAbierto, esMovil } from "./pantallas-movil.js";
 import { leerColeccion, montarColeccion, cajaVacio, miniatura, guardarObjetivo, guardarPieza, destino, gemela, huecoEn, cambioDeHueco, guardarHuecos, cambiarPieza, guardarMeta, quitarDoc, ponerDoc } from "./coleccion.js";
 import { montarPantallas, repintarPantallas, ebayUrl, refUrl } from "./pantallas.js";
+import { excelTabla } from "./excel.js";
 import { iniciarAcceso } from "./acceso.js";
 import { registerSW } from "virtual:pwa-register";
 import { abrirFichaPieza, fichaAbierta, cerrarFicha } from "./ficha.js";
@@ -645,7 +646,7 @@ function cerrarBuscador() {
   pc.pintar();
   guardarEstadoPc(pc);
 }
-campoBuscar.addEventListener("input", () => { if (!pcBuscando) return; pcBuscando.col.q = campoBuscar.value; pcBuscando.col.pag = 0; pcBuscando.pintar(); });
+campoBuscar.addEventListener("input", () => { if (!pcBuscando) return; pcBuscando.col.q = campoBuscar.value; pcBuscando.col.pag = 0; pcBuscando.tbl.pag = 0; pcBuscando.pintar(); });
 campoBuscar.addEventListener("keydown", (e) => {
   if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cerrarBuscador(); }
 });
@@ -796,7 +797,23 @@ function tocarPantalla(x, y) {
     yaLoTengo(z.tengo);
   } else if (z.wsi) {
     quitarObjetivo(z.wsi, pc);
+  } else if (z.tventa) {
+    abrirFuera(z.tventa);
+  } else if (z.texcel) {
+    descargarTabla(pc.tbl.marc);
   }
+}
+// Tabla: los productos marcados en un Excel, uno por pestaña.
+function descargarTabla(claves) {
+  if (!DATOS) return;
+  if (!claves.length) return avisoBreve("Marca los productos que quieras descargar");
+  const blob = excelTabla(DATOS, claves);
+  if (!blob) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `mi-coleccion-tabla-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 // Objetivo nuevo desde el monitor derecho. Al guardarlo aparece en el monitor (y en el móvil).
 const nuevoObj = $("nuevoObj"), fObj = nuevoObj.querySelector("form"), msgObj = nuevoObj.querySelector(".msg");
@@ -1009,11 +1026,12 @@ $("exportar").addEventListener("click", () => {
 
 // Monitor en el móvil: su contenido a pantalla completa y en vertical (src/pantallas-movil.js).
 function abrirPcMovil(p) {
-  const izq = actual.piezas.find((q) => q.it.pantalla === "izquierda").it;
+  const izq = actual.piezas.find((q) => q.it.pantalla === "izquierda").it, der = actual.piezas.find((q) => q.it.pantalla === "derecha").it;
   abrirMovil({
     pc: izq.pc, D: DATOS, miniatura,
-    tab: p.it.pantalla === "derecha" ? "objetivos" : izq.pc.tab,
-    alCambiar() { const e = JSON.parse(sessionStorage.getItem("hab-pc") || "{}"); e.izquierda = izq.pc.estado(); sessionStorage.setItem("hab-pc", JSON.stringify(e)); },
+    pcDer: der.pc, descargarTabla,
+    tab: p.it.pantalla === "derecha" ? der.pc.dtab : izq.pc.tab,
+    alCambiar() { const e = JSON.parse(sessionStorage.getItem("hab-pc") || "{}"); e.izquierda = izq.pc.estado(); e.derecha = der.pc.estado(); sessionStorage.setItem("hab-pc", JSON.stringify(e)); },
     nuevoObjetivo: abrirNuevoObjetivo, volver: () => history.back(),
     abrirFicha: (id) => { const it = DATOS.items.find((i) => i.id === id); if (it) fichaDe(it, "Volver a la lista"); },
     deshacerVenta: (id) => deshacerVenta(id), ajustePull: () => abrirAjustePull(null),
@@ -1297,7 +1315,7 @@ addEventListener("popstate", () => { if (saltarPop) { saltarPop = false; return;
 addEventListener("keydown", (e) => {
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !formAbierto() && !fichaAbierta() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return irVecino(e.key === "ArrowLeft" ? -1 : 1);
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !formAbierto() && !fichaAbierta() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) { e.preventDefault(); return irVertical(e.key === "ArrowUp" ? -1 : 1); }
-  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && enOrdenador() && piezaSel.it.pc.tab === "coleccion" && !pcBuscando && !fichaAbierta() && !formAbierto()
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && enOrdenador() && (piezaSel.it.pc.solo ? piezaSel.it.pc.dtab === "tabla" : piezaSel.it.pc.tab === "coleccion") && !pcBuscando && !fichaAbierta() && !formAbierto()
     && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) { e.preventDefault(); abrirBuscador(piezaSel.it.pc, e.key); return; }
   if (e.key !== "Escape") return;
   if (fichaAbierta()) { history.back(); return; }
@@ -1380,7 +1398,7 @@ registerSW({
 });
 
 // Para depurar desde la consola (solo en desarrollo).
-if (import.meta.env.DEV) window.__lab = { escena, camara, renderer, controles, esf, entrar, get muebles() { return MUEBLES; }, muebleEn, irMueble, get datos() { return DATOS; }, repintarPantallas, ponerPieza, abrirNuevaPieza, verFicha, fichaDe, avisoEbay, get piezaSel() { return piezaSel; }, get modo() { return modo; }, set modo(v) { modo = v; } };
+if (import.meta.env.DEV) window.__lab = { escena, camara, renderer, controles, esf, entrar, get muebles() { return MUEBLES; }, muebleEn, irMueble, irPieza, get datos() { return DATOS; }, repintarPantallas, ponerPieza, abrirNuevaPieza, verFicha, fichaDe, avisoEbay, get piezaSel() { return piezaSel; }, get modo() { return modo; }, set modo(v) { modo = v; } };
 
 // --- Bucle ---------------------------------------------------------------------------------------------
 let antes = performance.now();

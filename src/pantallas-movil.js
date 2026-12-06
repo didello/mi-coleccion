@@ -3,7 +3,7 @@
 // Al tocar un monitor, su contenido se abre a pantalla completa y en vertical: las mismas pestañas
 // (Resumen, Ventas, Evolución, en el orden que tengas) más Objetivos, con los mismos datos y cálculos
 // que src/pantallas.js. En el ordenador no se usa: allí sigue la pantalla 3D.
-import { listaObjetivos, subObjetivo, refUrl, estadoPrecios, pullPct, listaColeccion, subtitulo, ganancia, ORDENES, ordenPestanas, PESTANAS, totales, serie, ventana, cambio, tendencia, coste, fechaCorta, RANGOS, CATN, CATC, catDe, grafica, fmt, fmt0, pct } from "./pantallas.js";
+import { productosTabla, filtrarTabla, NOTA_VENTAS, listaObjetivos, subObjetivo, refUrl, estadoPrecios, pullPct, listaColeccion, subtitulo, ganancia, ORDENES, ordenPestanas, PESTANAS, totales, serie, ventana, cambio, tendencia, coste, fechaCorta, RANGOS, CATN, CATC, catDe, grafica, fmt, fmt0, pct } from "./pantallas.js";
 
 export const esMovil = () => matchMedia("(max-width: 700px)").matches;
 
@@ -14,6 +14,7 @@ const clase = (n) => (n == null ? "" : n >= 0 ? "pos" : "neg");
 
 let confirmarVenta = null;   // venta con «¿Seguro?» abierto
 let confirmarObj = null;     // objetivo con «¿Quitar?» abierto
+let tablaSel = null;        // producto abierto en la Tabla (null: la lista)
 let raiz = null, est = null;   // est: { pc (del monitor izquierdo), D, tab, miniatura, alCambiar, abrirFicha, nuevoObjetivo, volver }
 
 // Abre la vista. tab: "objetivos" (monitor derecho) o la pestaña del izquierdo.
@@ -31,6 +32,13 @@ export function abrirMovil(opciones) {
       est.pc.col.q = e.target.value; est.pc.col.pag = 0; est.pc.pintar(); est.alCambiar();
       const l = raiz.querySelector(".mp-lista"); if (l) { l.innerHTML = filasColeccion(est.D); minis(est.D, l); }
       const n = raiz.querySelector(".mp-cuantas"); if (n) n.textContent = cuantas(est.D);
+    });
+    // Buscador de la Tabla: igual, solo la lista.
+    raiz.addEventListener("input", (e) => {
+      if (!e.target.matches(".mp-tbuscar input") || !est) return;
+      est.pcDer.col.q = e.target.value; est.pcDer.tbl.pag = 0; est.pcDer.pintar(); est.alCambiar();
+      const l = raiz.querySelector(".mp-tlista"); if (l) { l.innerHTML = filasTabla(est.D); minis(est.D, l); }
+      const b = raiz.querySelector(".mp-ttodos"); if (b) b.outerHTML = botonTodos(est.D);
     });
     // Deslizar a los lados: pestaña de al lado.
     let p0 = null;
@@ -54,12 +62,13 @@ export function cerrarMovil() {
 export const movilAbierto = () => !!est;
 export function repintarMovil() { if (est) pintar(); }
 
-const pestanas = () => [...ordenPestanas(), "objetivos"];
-const nombre = (id) => (id === "objetivos" ? "Objetivos" : PESTANAS.find((p) => p.id === id).nombre);
+const pestanas = () => [...ordenPestanas(), "objetivos", "tabla"];
+const nombre = (id) => (id === "objetivos" ? "Objetivos" : id === "tabla" ? "Tabla" : PESTANAS.find((p) => p.id === id).nombre);
 function ir(tab) {
   if (!est || tab === est.tab) return;
   est.tab = tab;
-  if (tab !== "objetivos") { est.pc.ir(tab); est.alCambiar(); }
+  if (tab === "tabla" || tab === "objetivos") { est.pcDer.dtab = tab; est.pcDer.pintar(); est.alCambiar(); }
+  else { est.pc.ir(tab); est.alCambiar(); }
   pintar();
   raiz.scrollTop = 0;
   raiz.querySelector(".mp-tab.act")?.scrollIntoView({ inline: "center", block: "nearest" });
@@ -69,7 +78,7 @@ function irPaso(paso) { const l = pestanas(), i = l.indexOf(est.tab) + paso; if 
 function alTocar(e) {
   const b = e.target.closest("[data-accion]");
   if (!b || !est) return;
-  const [a, v] = b.dataset.accion.split(":");
+  const s = b.dataset.accion, i = s.indexOf(":"), a = i < 0 ? s : s.slice(0, i), v = i < 0 ? "" : s.slice(i + 1);
   if (a === "tab") ir(v);
   else if (a === "volver") est.volver();
   else if (a === "nuevo") est.nuevoObjetivo();
@@ -84,6 +93,11 @@ function alTocar(e) {
   else if (a === "deshacer") { confirmarVenta = null; est.deshacerVenta && est.deshacerVenta(v); }
   else if (a === "wquitar") { confirmarObj = v; pintar(); }
   else if (a === "wno") { confirmarObj = null; pintar(); }
+  else if (a === "tsel") { tablaSel = v; est.pcDer.tbl.sel = v; est.pcDer.pintar(); est.alCambiar(); pintar(); raiz.scrollTop = 0; }
+  else if (a === "tvolver") { tablaSel = null; pintar(); raiz.scrollTop = 0; }
+  else if (a === "tmarca") { const m = est.pcDer.tbl.marc, k = m.indexOf(v); if (k >= 0) m.splice(k, 1); else m.push(v); est.pcDer.pintar(); est.alCambiar(); pintarTablaLista(); }
+  else if (a === "ttodos") { est.pcDer.accion({ ttodos: true }); est.alCambiar(); pintarTablaLista(); }
+  else if (a === "texcel") est.descargarTabla && est.descargarTabla(est.pcDer.tbl.marc);
   else if (["ebay", "wref", "tengo", "wsi"].includes(a)) { if (a === "wsi") confirmarObj = null; est.objetivo && est.objetivo(a, v); }
 }
 
@@ -198,7 +212,55 @@ function coleccion(D) {
     <div class="mp-chips">${["todas", ...cats].map((k) => `<button type="button" data-accion="colcat:${k}" class="${col.cat === k ? "act" : ""}">${k === "todas" ? "Todas" : `<i style="--c:${CATC[k]}"></i>${esc(CATN[k])}`}</button>`).join("")}</div>
     <div class="mp-lista">${filasColeccion(D)}</div>`;
 }
-const VISTAS = { resumen, coleccion, ventas, objetivos, evolucion };
+// Tabla: los productos con precio de la guía. Lista (casilla para el Excel) y, tocando uno, su detalle.
+const filtrados = (D) => filtrarTabla(productosTabla(D), est.pcDer.col.q);
+function botonTodos(D) {
+  const l = filtrados(D), todos = l.length && l.every((p) => est.pcDer.tbl.marc.includes(p.k));
+  return `<button type="button" class="mp-ttodos" data-accion="ttodos">${todos ? "Quitar marcas" : "Marcar todos"}</button>`;
+}
+function filasTabla(D) {
+  const l = filtrados(D), m = est.pcDer.tbl.marc;
+  if (!l.length) return vacio("Ningún producto coincide", "Prueba con otra búsqueda");
+  return l.map((p) => `<div class="mp-tfila"><button type="button" class="mp-casilla ${m.includes(p.k) ? "si" : ""}" aria-pressed="${m.includes(p.k)}" aria-label="Marcar para el Excel" data-accion="tmarca:${esc(p.k)}"></button>
+    <button type="button" class="mp-boton-fila" data-accion="tsel:${esc(p.k)}">${fila(p.it, p.nombre + (p.qty > 1 ? "  ×" + p.qty : ""), p.tipo, p.valor == null ? "—" : fmt(p.valor), p.gan == null ? "" : `${p.gan >= 0 ? "▲ +" : "▼ −"}${fmt(Math.abs(p.gan))}`, "", clase(p.gan))}</button></div>`).join("");
+}
+function pintarTablaLista() {
+  if (tablaSel) return pintar();
+  const l = raiz.querySelector(".mp-tlista"); if (l) { l.innerHTML = filasTabla(est.D); minis(est.D, l); }
+  const b = raiz.querySelector(".mp-ttodos"); if (b) b.outerHTML = botonTodos(est.D);
+  const x = raiz.querySelector(".mp-texcel"); if (x) { const n = est.pcDer.tbl.marc.length; x.textContent = `Descargar Excel (${n})`; x.disabled = !n; }
+}
+function tabla(D) {
+  const todos = productosTabla(D), n = est.pcDer.tbl.marc.length;
+  if (!todos.length) return vacio("Ninguna pieza con precio de la guía", "Aquí salen las que la revisión diaria valora con PriceCharting");
+  const p = tablaSel && todos.find((q) => q.k === tablaSel);
+  if (!p) {
+    tablaSel = null;
+    return `<h2>Tabla <small>${todos.length} producto${todos.length === 1 ? "" : "s"} con precio de la guía</small></h2>
+      <label class="mp-buscar mp-tbuscar"><span aria-hidden="true">⌕</span><input type="search" placeholder="Buscar producto…" value="${esc(est.pcDer.col.q)}" autocomplete="off" enterkeyhint="search"></label>
+      <div class="mp-tbarra">${botonTodos(D)}<button type="button" class="mp-nuevo mp-texcel" data-accion="texcel"${n ? "" : " disabled"}>Descargar Excel (${n})</button></div>
+      <div class="mp-tlista">${filasTabla(D)}</div>`;
+  }
+  const [tipo, nota] = p.tipo.split(" · ");
+  return `<button type="button" class="mp-tvolver" data-accion="tvolver">‹ Volver a la lista</button>
+    <p class="mp-nota">${esc([CATN[p.cat], p.set].filter(Boolean).join(" · "))}</p>
+    <h2>${esc(p.nombre)}</h2>
+    <div class="mp-cifras">
+      ${cifra("Tipo", tipo, nota || (p.qty > 1 ? "×" + p.qty : ""))}
+      ${cifra("Fecha de compra", p.compra ? fechaCorta(p.compra) + " " + p.compra.slice(0, 4) : "—", p.compraImportada ? "día en que se importó" : "día en que la añadiste")}
+      ${cifra(p.sobre ? "Coste estimado" : "Pagado", p.pagado == null ? "—" : fmt(p.pagado), p.qty > 1 && p.pagadoTotal != null ? `${fmt(p.pagadoTotal)} por ×${p.qty}` : "por unidad")}
+      ${cifra("Valor hoy", p.valor == null ? "—" : fmt(p.valor), p.gan == null ? "" : `${p.gan >= 0 ? "▲ +" : "▼ −"}${fmt(Math.abs(p.gan))}${p.ganPct != null ? " · " + pct(p.ganPct) : ""}`, "", clase(p.gan))}
+    </div>
+    <h3>Últimas 10 ventas</h3>
+    <p class="mp-nota">${esc(NOTA_VENTAS)}</p>
+    ${p.ventas.length ? `<div class="mp-ventas">${p.ventas.map((v) => `<${v.u ? `a href="${esc(v.u)}" target="_blank" rel="noopener"` : "div"} class="mp-venta"><span>${esc(fechaCorta(v.d))} ${v.d.slice(2, 4)}</span><i>${esc(v.t || "—")}</i><b>${fmt(v.p)}</b>${v.u ? "<em>eBay ↗</em>" : ""}</${v.u ? "a" : "div"}>`).join("")}</div>` : `<p class="mp-nota">Aún no hay ventas guardadas</p>`}
+    <h3>Precio por mes</h3>
+    <p class="mp-nota">Guía: precio de PriceCharting a final de mes</p>
+    <table class="mp-meses"><thead><tr><th>Mes</th><th>Guía</th><th>Media ventas</th><th>Nº</th></tr></thead><tbody>
+      ${p.meses.map((m) => `<tr><td>${esc(m.nombre)}</td><td>${m.guia == null ? "—" : fmt0(m.guia)}</td><td>${m.media == null ? "—" : fmt0(m.media)}</td><td>${m.n || "—"}</td></tr>`).join("")}
+    </tbody></table>`;
+}
+const VISTAS = { resumen, coleccion, ventas, objetivos, evolucion, tabla };
 const URLS = new WeakMap();   // miniatura (lienzo) → su imagen, para no convertirla en cada repintado
 
 function pintar() {

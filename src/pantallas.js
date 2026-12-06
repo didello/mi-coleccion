@@ -411,6 +411,134 @@ function objetivos(x, D, ctx) {
   }
 }
 
+// --- Tabla (monitor derecho): las piezas con precio de la guía, una por producto, con sus ventas y su precio por mes.
+// Las de «Ventas eBay» y «Sin comparables» se quedan fuera: su precio no se revisa.
+const MESES_L = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+export function tipoDe(it) {
+  const k = String(it.kind || "").toLowerCase();
+  if (catDe(it) === "videojuegos") return it.grade ? "Videojuego gradeado · " + it.grade : k === "sellado" ? "Videojuego precintado" : "Videojuego";
+  if (catDe(it) === "vhs") return "VHS";
+  if (k === "sellado") return "Producto sellado";
+  if (k === "lámina" || k === "lamina" || catDe(it) === "arte") return "Lámina";
+  if (it.grade || k === "graded") return "Carta gradeada" + (it.grade ? " · " + it.grade : "");
+  return "Carta sin gradear";
+}
+const claveTabla = (it) => [String(it.name || "").trim().toLowerCase(), it.kind || "", it.grade || ""].join("|");
+export function productosTabla(D) {
+  const grupos = new Map();
+  for (const it of D.items || []) {
+    if (it.source !== "guia") continue;
+    const k = claveTabla(it);
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push(it);
+  }
+  const hoy = new Date(), meses = [];
+  for (let i = 0; i < 12; i++) { const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1); meses.push(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0")); }
+  return [...grupos.entries()].map(([k, its]) => {
+    const it = its[0], qty = its.reduce((a, i) => a + (i.qty || 1), 0);
+    const conPago = its.filter((i) => i.paid != null), qPago = conPago.reduce((a, i) => a + (i.qty || 1), 0);
+    const pagadoTotal = qPago ? conPago.reduce((a, i) => a + i.paid * (i.qty || 1), 0) : null;
+    const pagado = qPago ? pagadoTotal / qPago : null;
+    const valor = it.value, valorTotal = valor == null ? null : valor * qty;
+    const gan = valor == null || pagado == null ? null : (valor - pagado) * qPago;
+    const pc = ((D.media || {})[it.id] || {}).pc || {};
+    const todas = (pc.sales && pc.sales.length ? pc.sales : it.lastSales || []).filter((s) => s && s.d && s.p != null).sort((a, b) => (a.d < b.d ? 1 : -1));
+    const mensual = pc.monthly || [];
+    const porMes = meses.map((m) => {
+      const g = mensual.filter((p) => String(p[0]).startsWith(m)).at(-1), v = todas.filter((s) => s.d.startsWith(m));
+      return { m, nombre: MESES_L[+m.slice(5) - 1] + " " + m.slice(0, 4), guia: g ? g[1] : null, media: v.length ? v.reduce((a, s) => a + s.p, 0) / v.length : null, n: v.length };
+    });
+    // Fecha de compra: el día en que se añadió; las importadas al empezar no lo tienen y se usa su primer día con precio.
+    const altas = its.map((i) => ({ d: i.added || (i.history || []).map((h) => h.d).sort()[0], importada: !i.added })).filter((a) => a.d).sort((a, b) => (a.d < b.d ? -1 : 1));
+    return { k, it, ids: its.map((i) => i.id), nombre: it.name || "", cat: catDe(it), set: it.set || "", tipo: tipoDe(it), qty, compra: altas[0] ? altas[0].d : null, compraImportada: !!(altas[0] && altas[0].importada),
+      pagado, pagadoTotal, sobre: its.some((i) => i.paidMode === "pull"), valor, valorTotal, gan, ganPct: gan != null && pagadoTotal ? gan / pagadoTotal : null,
+      ventas: todas.slice(0, 10), meses: porMes, ref: it.ref || "", revisado: it.updated || null };
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+export const NOTA_VENTAS = "Ventas cerradas registradas en PriceCharting, misma nota que la tuya, sin lotes";
+export function filtrarTabla(l, q) {
+  const p = sinAcentos(q).trim().split(/\s+/).filter(Boolean);
+  return p.length ? l.filter((x) => p.every((w) => sinAcentos([x.nombre, x.set, x.tipo, CATN[x.cat]].join(" ")).includes(w))) : l;
+}
+const fechaDia = (d) => (d ? fechaLarga(d) : "—");
+function dato(x, x0, y0, w, h, titulo, valor, color = TINTA, sub = "", subColor = TENUE) {
+  redondo(x, x0, y0, w, h, 12); x.fillStyle = CAJA; x.fill();
+  texto(x, titulo, x0 + 16, y0 + 26, { size: 15, color: TENUE });
+  texto(x, valor, x0 + 16, y0 + 56, { size: 22, peso: 700, color, max: w - 28 });
+  if (sub) texto(x, sub, x0 + 16, y0 + 80, { size: 14, peso: 600, color: subColor, max: w - 28 });
+}
+const T_POR = 10;
+function tabla(x, D, ctx) {
+  const t = ctx.tbl, todos = productosTabla(D);
+  if (!todos.length) return vacio("Ninguna pieza con precio de la guía", "Aquí salen las que la revisión diaria valora con PriceCharting");
+  t.marc = t.marc.filter((k) => todos.some((p) => p.k === k));
+  const l = filtrarTabla(todos, ctx.col.q), pags = Math.max(1, Math.ceil(l.length / T_POR));
+  t.pag = Math.max(0, Math.min(t.pag, pags - 1));
+  if (!todos.some((p) => p.k === t.sel)) t.sel = (l[0] || todos[0]).k;
+  // Lista (izquierda): casilla para la descarga y, tocando la fila, su detalle.
+  const LX = 16, LW = 380;
+  if (!l.length) texto(x, "Ningún producto coincide", LX + LW / 2, CONT + 60, { size: 18, color: TENUE, alin: "center" });
+  l.slice(t.pag * T_POR, t.pag * T_POR + T_POR).forEach((p, i) => {
+    const y = CONT + 12 + i * 56, sel = p.k === t.sel, marc = t.marc.includes(p.k), hov = ctx.hover && ctx.hover.tsel === p.k, hovM = ctx.hover && ctx.hover.tmarca === p.k;
+    redondo(x, LX, y, LW, 50, 10); x.fillStyle = sel ? "#22305a" : hov ? "rgba(255,255,255,.09)" : CAJA; x.fill();
+    if (sel) { x.strokeStyle = "rgba(238,241,247,.3)"; x.lineWidth = 1.5; x.stroke(); }
+    redondo(x, LX + 12, y + 13, 24, 24, 6);
+    if (marc) { x.fillStyle = VERDE; x.fill(); texto(x, "✓", LX + 24, y + 32, { size: 18, peso: 800, color: "#0b1122", alin: "center" }); }
+    else { x.strokeStyle = hovM ? TINTA : "rgba(238,241,247,.45)"; x.lineWidth = 2; x.stroke(); }
+    ctx.zonas.push({ x0: LX, y0: y, x1: LX + 46, y1: y + 50, accion: { tmarca: p.k } });
+    mini(x, ctx, p.it, LX + 50, y + 5, 40);
+    texto(x, p.nombre + (p.qty > 1 ? "  ×" + p.qty : ""), LX + 100, y + 22, { size: 16, peso: 600, max: LW - 112 });
+    texto(x, p.tipo, LX + 100, y + 42, { size: 13, color: TENUE, max: LW - 112 });
+    ctx.zonas.push({ x0: LX + 46, y0: y, x1: LX + LW, y1: y + 50, accion: { tsel: p.k } });
+  });
+  if (pags > 1) {
+    const py = H - 46;
+    texto(x, `${t.pag + 1} / ${pags}`, LX + LW / 2, py + 23, { size: 16, color: TENUE, alin: "center" });
+    if (t.pag > 0) boton(x, ctx, LX + LW / 2 - 84, py, 40, 34, "‹", { tpag: -1 });
+    if (t.pag < pags - 1) boton(x, ctx, LX + LW / 2 + 44, py, 40, 34, "›", { tpag: 1 });
+  }
+  // Detalle (derecha).
+  const p = todos.find((q) => q.k === t.sel), DX = LX + LW + 24, DW = W - 16 - DX;
+  x.fillStyle = LINEA; x.fillRect(DX - 12, CONT + 12, 1, H - CONT - 24);
+  texto(x, [CATN[p.cat], p.set].filter(Boolean).join(" · ").toUpperCase(), DX, CONT + 32, { size: 14, color: TENUE, max: DW });
+  texto(x, p.nombre, DX, CONT + 64, { size: 28, peso: 700, max: DW });
+  const cw = (DW - 3 * 10) / 4, cy = CONT + 80, ch = 92;
+  dato(x, DX, cy, cw, ch, "Tipo", p.tipo.split(" · ")[0], TINTA, p.tipo.split(" · ")[1] || (p.qty > 1 ? "×" + p.qty : ""));
+  dato(x, DX + cw + 10, cy, cw, ch, "Fecha de compra", fechaDia(p.compra), TINTA, p.compraImportada ? "día en que se importó" : "día en que la añadiste");
+  dato(x, DX + 2 * (cw + 10), cy, cw, ch, p.sobre ? "Coste estimado" : "Pagado", p.pagado == null ? "—" : fmt(p.pagado), TINTA, p.qty > 1 && p.pagadoTotal != null ? `${fmt(p.pagadoTotal)} por ×${p.qty}` : p.qty > 1 ? "" : "por unidad");
+  dato(x, DX + 3 * (cw + 10), cy, cw, ch, "Valor hoy", p.valor == null ? "—" : fmt(p.valor), TINTA, p.gan == null ? (p.qty > 1 && p.valorTotal != null ? fmt(p.valorTotal) + " en total" : "") : `${p.gan >= 0 ? "▲ +" : "▼ −"}${fmt(Math.abs(p.gan))}${p.ganPct != null ? "  " + pct(p.ganPct) : ""}`, colorDe(p.gan));
+  // Últimas 10 ventas.
+  const vy = cy + ch + 34, VW = Math.round(DW * 0.56);
+  texto(x, "Últimas 10 ventas", DX, vy, { size: 19, peso: 700 });
+  texto(x, NOTA_VENTAS, DX, vy + 20, { size: 12, color: TENUE, max: VW });
+  if (!p.ventas.length) texto(x, "Aún no hay ventas guardadas", DX, vy + 56, { size: 15, color: TENUE });
+  p.ventas.forEach((s, i) => {
+    const y = vy + 32 + i * 33, hov = s.u && ctx.hover && ctx.hover.tventa === s.u;
+    if (i % 2 === 0 || hov) { redondo(x, DX - 6, y, VW + 6, 30, 6); x.fillStyle = hov ? "rgba(255,255,255,.1)" : "rgba(255,255,255,.03)"; x.fill(); }
+    texto(x, fechaCorta(s.d) + " " + s.d.slice(2, 4), DX, y + 20, { size: 13, color: TENUE });
+    texto(x, s.t || "—", DX + 82, y + 20, { size: 13, max: VW - 82 - 150 });
+    texto(x, fmt(s.p), DX + VW - 62, y + 20, { size: 15, peso: 700, alin: "right" });
+    if (s.u) { texto(x, "eBay ↗", DX + VW - 4, y + 20, { size: 13, peso: 600, color: hov ? TINTA : "#7fb5ff", alin: "right" }); ctx.zonas.push({ x0: DX - 6, y0: y, x1: DX + VW, y1: y + 30, accion: { tventa: s.u } }); }
+  });
+  // Precio por mes (12 meses).
+  const MX = DX + VW + 22, MW = DX + DW - MX;
+  texto(x, "Precio por mes", MX, vy, { size: 19, peso: 700 });
+  texto(x, "Guía: precio de PriceCharting a final de mes", MX, vy + 20, { size: 12, color: TENUE, max: MW });
+  const c1 = MX + MW * 0.5, c2 = MX + MW * 0.8, c3 = MX + MW - 10;
+  texto(x, "Mes", MX, vy + 44, { size: 12, peso: 600, color: TENUE });
+  texto(x, "Guía", c1, vy + 44, { size: 12, peso: 600, color: TENUE, alin: "right" });
+  texto(x, "Media ventas", c2, vy + 44, { size: 12, peso: 600, color: TENUE, alin: "right" });
+  texto(x, "Nº", c3, vy + 44, { size: 12, peso: 600, color: TENUE, alin: "right" });
+  p.meses.forEach((m, i) => {
+    const y = vy + 50 + i * 26.5;
+    if (i % 2 === 0) { redondo(x, MX - 6, y, MW + 6, 25, 5); x.fillStyle = "rgba(255,255,255,.03)"; x.fill(); }
+    texto(x, m.nombre, MX, y + 18, { size: 13, color: TINTA, max: MW * 0.5 - 60 });
+    texto(x, m.guia == null ? "—" : fmt0(m.guia), c1, y + 18, { size: 13, peso: 600, color: m.guia == null ? TENUE : TINTA, alin: "right" });
+    texto(x, m.media == null ? "—" : fmt0(m.media), c2, y + 18, { size: 13, peso: 600, color: m.media == null ? TENUE : TINTA, alin: "right" });
+    texto(x, m.n ? String(m.n) : "—", c3, y + 18, { size: 13, color: m.n ? TINTA : TENUE, alin: "right" });
+  });
+}
+
 // Evolución: periodo de la gráfica (7 días, 30 días o todo) y categoría; cifras de 7 y 30 días y desde el inicio.
 function evolucion(x, D, ctx) {
   const todas = D.items || [];
@@ -494,16 +622,39 @@ function navegador(c, ctx, D) {
   DIBUJO[tab](x, D, ctx);
 }
 
-// Monitor de una sola pantalla (el derecho, Objetivos): título en la barra y debajo «+ Añadir objetivo».
+// Monitor derecho: dos pestañas, Objetivos (con «+ Añadir objetivo») y Tabla (buscador y descarga en Excel).
+const DTABS = [["objetivos", "Objetivos"], ["tabla", "Tabla"]];
 function ventanaSola(x, ctx, D) {
-  texto(x, "Mis objetivos", W / 2, 34, { size: 18, peso: 600, color: TENUE, alin: "center" });
+  DTABS.forEach(([id, nombre], i) => {
+    const x0 = TAB_X0 + i * TAB_PASO, act = ctx.dtab === id, hov = ctx.hover && ctx.hover.dtab === id && !act;
+    x.beginPath(); x.roundRect(x0, TAB_Y0, TAB_W, TAB_Y1 - TAB_Y0 + 2, [10, 10, 0, 0]);
+    x.fillStyle = act ? "#172038" : hov ? "rgba(255,255,255,.07)" : "#0b0f1b"; x.fill();
+    x.beginPath(); x.arc(x0 + 20, 28, 6, 0, 7); x.fillStyle = act ? VERDE : TENUE; x.fill();
+    texto(x, nombre, x0 + 36, 34, { size: 17, peso: act ? 600 : 500, color: act ? TINTA : TENUE });
+    ctx.zonas.push({ x0, y0: TAB_Y0, x1: x0 + TAB_W, y1: TAB_Y1, accion: { dtab: id } });
+  });
   x.fillStyle = "#172038"; x.fillRect(0, TAB_Y1, W, CONT - TAB_Y1);
-  const n = { x0: 24, y0: 53, x1: 250, y1: 85 }, hov = ctx.hover && ctx.hover.nuevo;
-  redondo(x, n.x0, n.y0, n.x1 - n.x0, n.y1 - n.y0, 16); x.fillStyle = hov ? "#b4ef93" : VERDE; x.fill();
-  texto(x, "+ Añadir objetivo", (n.x0 + n.x1) / 2, 75, { size: 17, peso: 700, color: "#0b1122", alin: "center" });
-  ctx.zonas.push({ ...n, accion: { nuevo: true } });
+  const verde = (n, t, accion, apagado) => {
+    const hov = !apagado && ctx.hover && JSON.stringify(ctx.hover) === JSON.stringify(accion);
+    redondo(x, n.x0, n.y0, n.x1 - n.x0, n.y1 - n.y0, 16); x.fillStyle = apagado ? "rgba(155,227,122,.25)" : hov ? "#b4ef93" : VERDE; x.fill();
+    texto(x, t, (n.x0 + n.x1) / 2, 75, { size: 17, peso: 700, color: apagado ? "rgba(11,17,34,.6)" : "#0b1122", alin: "center" });
+    ctx.zonas.push({ ...n, accion });
+  };
+  if (ctx.dtab === "tabla") {
+    const col = ctx.col, bz = { x0: 16, y0: 53, x1: 396, y1: 85 }, hovB = ctx.hover && ctx.hover.buscar;
+    redondo(x, bz.x0, bz.y0, bz.x1 - bz.x0, bz.y1 - bz.y0, 16); x.fillStyle = hovB ? "#1a2442" : "#0b1122"; x.fill();
+    if (col.escribiendo) { x.strokeStyle = VERDE; x.lineWidth = 2; x.stroke(); }
+    texto(x, "⌕", bz.x0 + 14, 76, { size: 19, color: TENUE });
+    texto(x, col.q || "Buscar producto…", bz.x0 + 38, 75, { size: 16, color: col.q ? TINTA : TENUE, max: bz.x1 - bz.x0 - 52 });
+    ctx.zonas.push({ ...bz, accion: { buscar: true } });
+    const l = filtrarTabla(productosTabla(D), col.q), todos = l.length && l.every((p) => ctx.tbl.marc.includes(p.k));
+    boton(x, ctx, 410, 53, 170, 32, todos ? "Quitar marcas" : "Marcar todos", { ttodos: true });
+    const n = ctx.tbl.marc.length, t = `Descargar Excel (${n})`, w = ancho(x, t, 17, 700) + 40;
+    verde({ x0: W - 24 - w, y0: 53, x1: W - 24, y1: 85 }, t, { texcel: true }, !n);
+    if (!n) texto(x, "Marca los productos que quieras descargar", W - 36 - w, 75, { size: 15, color: TENUE, alin: "right" });
+  } else verde({ x0: 24, y0: 53, x1: 250, y1: 85 }, "+ Añadir objetivo", { nuevo: true });
   x.fillStyle = LINEA; x.fillRect(0, CONT - 1, W, 1);
-  objetivos(x, D, ctx);
+  (ctx.dtab === "tabla" ? tabla : objetivos)(x, D, ctx);
 }
 
 // Vuelve a pintar los dos monitores (por ejemplo, con un objetivo nuevo en D.objetivos).
@@ -538,6 +689,8 @@ export function montarPantallas(escena, D, estado = {}, miniatura = null) {
       col: { q: "", cat: "todas", orden: "valor", pag: 0, ...(guardado.col || {}), escribiendo: false },
       ven: { pag: 0, confirmar: null },
       obj: { pag: 0, confirmar: null },
+      dtab: guardado.dtab === "tabla" ? "tabla" : "objetivos",
+      tbl: { sel: null, pag: 0, ...(guardado.tbl || {}), marc: [...((guardado.tbl || {}).marc || [])] },
       hover: null, arrastre: null, zonas: [], grafs: [], cruz: null,
       pintar() { navegador(c, pc, D); PINTA = null; t.needsUpdate = true; },
       // Miniaturas: la primera vez se piden y, al llegar, se vuelve a pintar.
@@ -546,7 +699,7 @@ export function montarPantallas(escena, D, estado = {}, miniatura = null) {
         if (!minis.has(it.id)) { minis.set(it.id, null); miniatura(it, D).then((m) => { if (m) { minis.set(it.id, m); pc.pintar(); } }); }
         return minis.get(it.id);
       },
-      estado() { const { escribiendo, ...col } = pc.col; return { tab: pc.tab, evo: pc.evo, col }; },
+      estado() { const { escribiendo, ...col } = pc.col; return { tab: pc.tab, evo: pc.evo, col, dtab: pc.dtab, tbl: pc.tbl }; },
       ir(tab) { if (DIBUJO[tab] && tab !== pc.tab) { pc.tab = tab; pc.pintar(); } },
       // Hace lo que toca la acción; devuelve true si cambia algo que haya que guardar.
       accion(z) {
@@ -562,6 +715,11 @@ export function montarPantallas(escena, D, estado = {}, miniatura = null) {
         if (z.opag) { pc.obj.pag += z.opag; pc.obj.confirmar = null; pc.pintar(); return false; }
         if (z.wquitar) { pc.obj.confirmar = z.wquitar; pc.pintar(); return false; }
         if (z.wno) { pc.obj.confirmar = null; pc.pintar(); return false; }
+        if (z.dtab) { pc.dtab = z.dtab; pc.pintar(); return true; }
+        if (z.tsel) { pc.tbl.sel = z.tsel; pc.pintar(); return true; }
+        if (z.tmarca) { const m = pc.tbl.marc, i = m.indexOf(z.tmarca); if (i >= 0) m.splice(i, 1); else m.push(z.tmarca); pc.pintar(); return true; }
+        if (z.ttodos) { const l = filtrarTabla(productosTabla(D), pc.col.q).map((p) => p.k), todos = l.length && l.every((k) => pc.tbl.marc.includes(k)); pc.tbl.marc = todos ? pc.tbl.marc.filter((k) => !l.includes(k)) : [...new Set([...pc.tbl.marc, ...l])]; pc.pintar(); return true; }
+        if (z.tpag) { pc.tbl.pag += z.tpag; pc.pintar(); return true; }
         return false;
       },
       zona(uv) { return uv ? zona(pc, uv.x * W, (1 - uv.y) * H) : null; },
