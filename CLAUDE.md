@@ -11,3 +11,10 @@ Algunas piezas no tienen datos en PriceCharting: sobre todo cartas de Dragon Bal
 - **No cambiar sin hablarlo con Diego:** cualquier cambio en `update-prices.mjs` tiene que seguir respetando las piezas con `source: "ebay"`.
 
 Este repositorio es público: aquí no van precios, listas de piezas ni claves.
+
+## Vista sin 3D (navegadores sin WebGL)
+
+- La página arranca en `src/inicio.js`. Si el navegador tiene WebGL carga `src/habitacion.js` (la habitación 3D, sin cambios).
+- Si no hay WebGL (por ejemplo, el navegador en la nube que usa Claude), carga `src/sinwebgl.js`: el mismo acceso a la cuenta (`acceso.js`) y, al entrar, una lista sencilla de las piezas (nombre, set, nota, código, valor y fuente) con buscador.
+- Desde cada fila se puede poner el «Valor manual» y marcar «Usar ventas de eBay». Guarda el mismo cambio que la ficha de la habitación (`doc_merge` con `value`, `source`, `sourceName`, `valueDate` e `history`).
+- Así Claude puede entrar en la app y poner los precios mensuales de eBay sin WebGL. Nada se guarda si no se pulsa «Guardar», y Claude solo lo hace con el sí de Diego.
