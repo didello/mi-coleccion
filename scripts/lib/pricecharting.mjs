@@ -142,6 +142,33 @@ function salesOf(item, prices) {
   return prices.sales[k].filter((s) => sameItemSale(item, s));
 }
 
+// Precio de un sellado: la mediana de sus ventas cerradas recientes (de la propia ficha, que son ventas de eBay
+// y TCGplayer), en vez del precio resumen de la guía, que en productos nuevos o con pocas ventas da bandazos.
+// La mediana hace que una venta suelta muy cara o muy barata no cambie el precio.
+//  · Últimos 30 días: las 10 ventas más recientes, si hay al menos 3.
+//  · Si no, últimos 90 días: las 5 más recientes, si hay al menos 3.
+//  · Si no hay suficientes, null (se usa la guía y se avisa).
+export const SEALED_RULE = [
+  { days: 30, max: 10, min: 3 },
+  { days: 90, max: 5, min: 3 },
+];
+const median = (xs) => {
+  const a = [...xs].sort((x, y) => x - y), m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+};
+export function sealedMedian(item, prices, today) {
+  const sales = salesOf(item, prices).filter((s) => s.p > 0);
+  const T = (x) => +new Date(x + "T12:00:00Z");
+  for (const r of SEALED_RULE) {
+    const recent = sales.filter((s) => (T(today) - T(s.d)) / 86400000 <= r.days).slice(0, r.max);
+    if (recent.length >= r.min) {
+      const v = Math.round(median(recent.map((s) => s.p)) * 100) / 100;
+      return { v, n: recent.length, days: r.days, from: recent.at(-1).d, to: recent[0].d, lo: Math.min(...recent.map((s) => s.p)), hi: Math.max(...recent.map((s) => s.p)) };
+    }
+  }
+  return null;
+}
+
 // Las 3 ventas cerradas más recientes de la pieza.
 export function lastSalesFor(item, prices) {
   return salesOf(item, prices).slice(0, 3);

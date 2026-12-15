@@ -15,7 +15,7 @@
 // Opcional: DRY_RUN=1 para ver qué cambiaría sin guardar nada.
 
 import { createClient } from "@supabase/supabase-js";
-import { canSearchGuide, fetchPrices, findGuideUrl, guideChartFor, isGame, isPriceGuideUrl, lastSalesFor, priceFor } from "./lib/pricecharting.mjs";
+import { canSearchGuide, fetchPrices, findGuideUrl, guideChartFor, isGame, isPriceGuideUrl, lastSalesFor, priceFor, sealedMedian } from "./lib/pricecharting.mjs";
 
 const URL_ = process.env.SUPABASE_URL;
 const KEY = process.env.SUPABASE_SECRET_KEY;
@@ -164,8 +164,15 @@ for (const row of items) {
     const got = await pricesFor(it.ref);
     if (blocked.has(it.ref)) blockedNames.push(it.name);
     const prices = got && Object.keys(got).length ? got : null; // vacío = no se pudo leer la página
-    const v = prices ? priceFor(it, prices) : null;
+    const guide = prices ? priceFor(it, prices) : null;
+    // Sellados: mediana de las ventas cerradas recientes; la guía solo si no hay ventas suficientes.
+    const sm = prices && it.kind === "Sellado" ? sealedMedian(it, prices, today) : null;
+    const v = sm ? sm.v : guide;
     const site = it.ref.includes("sportscardspro") ? "SportsCardsPro" : "PriceCharting";
+    const fmtD = (d) => d.slice(8, 10) + "/" + d.slice(5, 7);
+    const evidence = sm
+      ? `Mediana de ${sm.n} ventas (${fmtD(sm.from)}–${fmtD(sm.to)}, de ${money(sm.lo)} a ${money(sm.hi)}): ${money(sm.v)} · ${site}`
+      : `${site} ${gradeLabel(it)}: ${money(v ?? 0)} (revisión automática${it.kind === "Sellado" ? "; pocas ventas recientes, precio de la guía" : ""})`;
     if (prices) {
       // Los precios de mercado se guardan aunque falte la columna de su nota: sirven de referencia.
       const key = `${row.user_id}/${row.id}`;
@@ -183,11 +190,11 @@ for (const row of items) {
     const close = v != null && (!watch || (value != null && Math.abs(v - value) <= value * SIMILAR));
     if (close) {
       if (watch) console.log(`  ${it.name}: ${site} ${gradeLabel(it)} ${money(v)} se parece ${mineLabel} (${money(value)}), pasa a la guía`);
-      else if (v !== value) console.log(`  ${it.name}: ${value ?? "—"} → ${v}`);
+      else if (v !== value) console.log(`  ${it.name}: ${value ?? "—"} → ${v}${sm ? ` (mediana de ${sm.n} ventas, guía ${guide ?? "—"})` : it.kind === "Sellado" ? " (guía: pocas ventas recientes)" : ""}`);
       value = v;
       it.value = v;
       it.source = "guia";
-      it.sourceName = `${site} ${gradeLabel(it)}: ${money(v)} (revisión automática)`;
+      it.sourceName = evidence;
       delete it.priceNote;
       updated++;
     } else if (ebayWatch) {
