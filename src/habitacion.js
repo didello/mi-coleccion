@@ -919,6 +919,54 @@ function aligerar(grupo) {
     if (o.isMesh) for (const m of [].concat(o.material)) if (m.clearcoat) { m.clearcoat = 0; m.needsUpdate = true; }
   });
 }
+// Miniatura de las listas del ordenador: la imagen de la pieza (oficial o foto) y, si no tiene, una foto de su
+// pieza 3D de la habitación (una caja recién añadida, por ejemplo), hecha aparte con su luz de estudio.
+let PIEZAS3D = [];
+const fotos3d = new Map();
+let lienzo3d = null;
+function foto3d(it, lado = 160) {
+  if (fotos3d.has(it.id)) return fotos3d.get(it.id);
+  const p = PIEZAS3D.find((q) => q.it.id === it.id);
+  if (!p || !escena.environment) return null;
+  const m = MUEBLES.find((q) => q.id === p.mueble);
+  const esc = new THREE.Scene();
+  esc.environment = escena.environment; esc.environmentIntensity = escena.environmentIntensity;
+  const copia = p.obj.clone(true);
+  p.obj.updateWorldMatrix(true, true);
+  p.obj.matrixWorld.decompose(copia.position, copia.quaternion, copia.scale);
+  esc.add(copia, new THREE.AmbientLight(0xffffff, 0.5));
+  copia.updateMatrixWorld(true);
+  const caja = new THREE.Box3().setFromObject(copia), c = caja.getCenter(new THREE.Vector3()), r = caja.getSize(new THREE.Vector3()).length() / 2;
+  if (!isFinite(r) || r <= 0) return null;
+  // De frente (hacia la habitación), un poco de lado y desde algo más arriba: se ven el frontal y un canto.
+  const dir = (m ? m.normal.clone() : new THREE.Vector3(0, 0, 1)).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.4).add(new THREE.Vector3(0, 0.25, 0)).normalize();
+  const cam = new THREE.PerspectiveCamera(28, 1, r / 20, r * 20);
+  cam.position.copy(c).addScaledVector(dir, (r / Math.sin(THREE.MathUtils.degToRad(14))) * 0.82);
+  cam.lookAt(c);
+  const luz = new THREE.DirectionalLight(0xffffff, 1.4);
+  luz.position.copy(cam.position).add(new THREE.Vector3(0, r * 2, 0)); luz.target = copia; esc.add(luz);
+  const N = lado * 2;
+  if (!lienzo3d) lienzo3d = new THREE.WebGLRenderTarget(N, N, { samples: 4 });
+  lienzo3d.texture.colorSpace = THREE.SRGBColorSpace;
+  const antes = renderer.getRenderTarget(), color = renderer.getClearColor(new THREE.Color()), alfa = renderer.getClearAlpha();
+  renderer.setRenderTarget(lienzo3d); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(esc, cam);
+  const px = new Uint8Array(N * N * 4);
+  renderer.readRenderTargetPixels(lienzo3d, 0, 0, N, N, px);
+  renderer.setRenderTarget(antes); renderer.setClearColor(color, alfa);
+  // WebGL lee de abajo arriba: se da la vuelta al pasarla a un lienzo.
+  const tmp = document.createElement("canvas"); tmp.width = tmp.height = N;
+  const img = tmp.getContext("2d").createImageData(N, N);
+  for (let y = 0; y < N; y++) img.data.set(px.subarray((N - 1 - y) * N * 4, (N - y) * N * 4), y * N * 4);
+  tmp.getContext("2d").putImageData(img, 0, 0);
+  const out = document.createElement("canvas"); out.width = out.height = lado;
+  out.getContext("2d").drawImage(tmp, 0, 0, lado, lado);
+  fotos3d.set(it.id, out);
+  return out;
+}
+// (La luz de estudio llega un poco después que las piezas: se espera a ella.)
+const conLuz = () => new Promise((ok) => { const t0 = Date.now(), mira = () => (escena.environment || Date.now() - t0 > 15000 ? ok() : setTimeout(mira, 250)); mira(); });
+const miniaturaPieza = (it, D) => miniatura(it, D).then((c) => c || conLuz().then(() => foto3d(it)));
+
 // Lee la colección y la monta en los muebles (una sola vez por carga de página).
 let acceso = null, cargada = false;
 function cargarColeccion(demo = false) {
@@ -930,8 +978,8 @@ function cargarColeccion(demo = false) {
       if (!D) { cargada = false; estado.textContent = ""; acceso && acceso.mostrar(); return; }
       return montarColeccion(escena, RAIZ, renderer, D).then((res) => {
         aligerar(res.grupo);
-        DATOS = D; grupoCol = res.grupo;
-        prepararMuebles(RAIZ, res.piezas, cajaVacio, montarPantallas(escena, D, JSON.parse(sessionStorage.getItem("hab-pc") || "{}"), miniatura));
+        DATOS = D; grupoCol = res.grupo; PIEZAS3D = res.piezas;
+        prepararMuebles(RAIZ, res.piezas, cajaVacio, montarPantallas(escena, D, JSON.parse(sessionStorage.getItem("hab-pc") || "{}"), miniaturaPieza));
         avisoEbay();
         costesSobre();
         estado.textContent = (D.origen === "sesion" ? "Tu colección" : "Copia de prueba") + " · " + D.items.length + " piezas";
@@ -961,7 +1009,7 @@ async function remontar() {
   const res = await montarColeccion(escena, RAIZ, renderer, DATOS);
   aligerar(res.grupo);
   if (grupoCol) escena.remove(grupoCol);
-  grupoCol = res.grupo;
+  grupoCol = res.grupo; PIEZAS3D = res.piezas;
   for (const m of MUEBLES) if (m.id !== "escritorio") m.piezas = res.piezas.filter((p) => p.mueble === m.id);
   if (actual && modo === "mueble") resumen(actual);
   flechas();
@@ -970,6 +1018,32 @@ async function remontar() {
   avisoEbay();
   costesSobre();
 }
+
+// Cambios hechos desde otro sitio (el móvil, otra pestaña, la revisión diaria…): al volver a esta pestaña, y cada
+// pocos minutos mientras se ve, se lee otra vez la colección; si ha cambiado, se vuelven a montar las piezas y se
+// repintan los monitores. Si en ese momento se está mirando una pieza o una ficha, espera a que se deje.
+const CAMPOS = ["items", "ventas", "objetivos", "media", "resumen", "ajustes"];
+const huella = (D) => JSON.stringify(CAMPOS.map((k) => D[k] ?? null));
+let releyendo = false, ultimaLectura = Date.now(), pendiente = null;
+const libre = () => !fichaAbierta() && !formAbierto() && !anim && (["lejos", "dentro", "mueble"].includes(modo) || (modo === "pieza" && piezaSel && piezaSel.it.pc));
+async function releerColeccion(forzar = false) {
+  if (releyendo || !DATOS || DATOS.origen !== "sesion" || (import.meta.env.DEV && window.__labSinGuardar)) return;
+  if (!forzar && Date.now() - ultimaLectura < 15000) return;
+  releyendo = true;
+  try {
+    const D = pendiente || await leerColeccion();
+    ultimaLectura = Date.now();
+    if (!D || huella(D) === huella(DATOS)) { pendiente = null; return; }
+    if (!libre()) { pendiente = D; return; }   // se aplica en la siguiente vuelta
+    pendiente = null;
+    for (const k of CAMPOS) DATOS[k] = D[k];   // el mismo objeto: los monitores lo siguen usando
+    await remontar();
+  } catch (e) { console.error(e); } finally { releyendo = false; }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") releerColeccion(); });
+addEventListener("focus", () => releerColeccion());
+setInterval(() => { if (pendiente && document.visibilityState === "visible") releerColeccion(true); }, 10000);
+setInterval(() => { if (document.visibilityState === "visible") releerColeccion(true); }, 3 * 60 * 1000);
 
 // --- Aviso de eBay: desde el día 1 de cada mes, las piezas con precio de ventas de eBay puesto a mano en un mes
 // anterior (como la app, src/main.js renderEbayDue). Tocando una se abre su ficha para ponerle el precio nuevo.
@@ -1028,7 +1102,7 @@ $("exportar").addEventListener("click", () => {
 function abrirPcMovil(p) {
   const izq = actual.piezas.find((q) => q.it.pantalla === "izquierda").it, der = actual.piezas.find((q) => q.it.pantalla === "derecha").it;
   abrirMovil({
-    pc: izq.pc, D: DATOS, miniatura,
+    pc: izq.pc, D: DATOS, miniatura: miniaturaPieza,
     pcDer: der.pc, descargarTabla,
     tab: p.it.pantalla === "derecha" ? der.pc.dtab : izq.pc.tab,
     alCambiar() { const e = JSON.parse(sessionStorage.getItem("hab-pc") || "{}"); e.izquierda = izq.pc.estado(); e.derecha = der.pc.estado(); sessionStorage.setItem("hab-pc", JSON.stringify(e)); },
@@ -1418,7 +1492,7 @@ registerSW({
 });
 
 // Para depurar desde la consola (solo en desarrollo).
-if (import.meta.env.DEV) window.__lab = { escena, camara, renderer, controles, esf, entrar, get muebles() { return MUEBLES; }, muebleEn, irMueble, irPieza, get datos() { return DATOS; }, repintarPantallas, ponerPieza, abrirNuevaPieza, verFicha, fichaDe, avisoEbay, get piezaSel() { return piezaSel; }, get modo() { return modo; }, set modo(v) { modo = v; } };
+if (import.meta.env.DEV) window.__lab = { escena, camara, renderer, controles, esf, entrar, get muebles() { return MUEBLES; }, muebleEn, irMueble, irPieza, releerColeccion, foto3d, get datos() { return DATOS; }, repintarPantallas, ponerPieza, abrirNuevaPieza, verFicha, fichaDe, avisoEbay, get piezaSel() { return piezaSel; }, get modo() { return modo; }, set modo(v) { modo = v; } };
 
 // --- Bucle ---------------------------------------------------------------------------------------------
 let antes = performance.now();
