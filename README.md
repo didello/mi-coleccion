@@ -51,6 +51,7 @@ Cada fila tiene `user_id`, y las políticas RLS hacen que cada cuenta solo vea l
 La revisión diaria (`.github/workflows/precios.yml`):
 
 1. Actualiza las piezas con fuente **Guía** que tienen enlace de PriceCharting o SportsCardsPro, usando la columna que corresponde a su nota (raw, PSA 9, PSA 10 o sellado).
+   - **Sellados:** en vez del precio de la guía, la **mediana de sus últimas 10 ventas cerradas** de los últimos 30 días (las de la ficha de PriceCharting: eBay y TCGplayer), sin lotes, «Day & Night» ni cajas abiertas. Si hay menos de 3, las 5 últimas de 90 días; sin ventas suficientes, la guía. La ficha lo indica con un aviso.
 2. Deja igual las de **sin comparables** o con **valor puesto a mano**. Las de **eBay** con enlace se vigilan: si la guía da un precio parecido (±20 %) al puesto a mano, pasan a **Guía** solas.
 3. Busca en PriceCharting la ficha de las piezas nuevas sin enlace (Pokémon, Dragon Ball y videojuegos), una sola vez por pieza. Si la encuentra, guarda el enlace: sin valor, pasa a **Guía**; con valor a mano, pasa a **Guía** solo si el precio se parece (±20 %), y si no, avisa en la ficha por si es otra versión. Para acertar, conviene rellenar el set y poner el código de la carta en el nombre (por ejemplo `BT9-115` o `#244`).
 4. Añade el punto del día al historial de todas. Si faltan días, los rellena con el último valor.

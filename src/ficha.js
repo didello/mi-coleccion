@@ -122,7 +122,8 @@ function panelHTML(it, D, est) {
   if (q > 1) tags.push(`<span class="fg-tag">×${q}</span>`);
   if (it.paidMode === "pull") tags.push(`<span class="fg-tag" title="${esc(it.paidNote || "")}">De sobre/caja</span>`);
   if (it.serial) tags.push(`<span class="fg-tag">${esc(it.serial)}</span>`);
-  tags.push(`<span class="fg-tag">${SRC[it.source] || "Sin comparables"}</span>`);
+  const mediana = isSealed(it) && it.source === "guia" && /^Mediana de \d+ ventas/.test(it.sourceName || "");
+  tags.push(`<span class="fg-tag">${mediana ? "Mediana de ventas" : SRC[it.source] || "Sin comparables"}</span>`);
   const trTxt = tr == null ? "Sin datos" : Math.abs(tr) < 0.01 ? "Estable" : tr > 0 ? "Al alza" : "A la baja";
   const nMed = (x) => (x ? `${x.n} precio${x.n > 1 ? "s" : ""}` : "sin precios");
   const miClave = isGame(it) ? (isSealed(it) ? "new" : it.kind === "Graded" ? "" : "loose") : isSealed(it) ? "sealed" : (() => { const g = notaPartes(it.grade); if (!it.grade) return "raw"; if (g.num === "10") return "psa10"; if (g.num === "9") return "psa9"; return ""; })();
@@ -163,9 +164,12 @@ function panelHTML(it, D, est) {
 
     <section>
       <div class="fg-cab"><h3>Precios de mercado</h3><span class="fg-msg">${m.d ? `${esc(md.src || "")} · ${esc(dateES(m.d))}` : "sin referencia"}</span></div>
-      <div class="fg-stats${!isGame(it) && (isSealed(it) || !esCarta(it)) ? " uno" : ""}">${isGame(it) ? mt("loose", "Loose") + mt("cib", "Complete") + mt("new", "New") : isSealed(it) ? mt("sealed", "Sellado") : esCarta(it) ? mt("raw", "Raw") + mt("psa9", "PSA 9") + mt("psa10", "PSA 10")
+      <div class="fg-stats${!isGame(it) && ((isSealed(it) && !mediana) || (!isSealed(it) && !esCarta(it))) ? " uno" : ""}">${isGame(it) ? mt("loose", "Loose") + mt("cib", "Complete") + mt("new", "New") : isSealed(it) ? (mediana
+          ? `<div class="fg-stat me"><div class="l">Sellado · la tuya</div><div class="v">${fmt(it.value)}</div><div class="s">${esc((it.sourceName.match(/^Mediana de \d+ ventas/) || [""])[0].toLowerCase())}</div></div><div class="fg-stat"><div class="l">Guía PriceCharting</div><div class="v">${fmt(m.sealed)}</div><div class="s">solo como referencia</div></div>`
+          : mt("sealed", "Sellado")) : esCarta(it) ? mt("raw", "Raw") + mt("psa9", "PSA 9") + mt("psa10", "PSA 10")
         : `<div class="fg-stat me"><div class="l">Precio de referencia · la tuya</div><div class="v">${fmt(it.value)}</div><div class="s">${it.value == null ? "sin ventas todavía" : esc(it.sourceName || SRC[it.source] || "")}</div></div>`}</div>
       ${m.note ? `<div class="fg-msg">${esc(m.note)}</div>` : ""}
+      ${isSealed(it) && !isGame(it) ? `<div class="fg-aviso">${mediana ? `Precio = ${esc(it.sourceName.replace(/ · (PriceCharting|SportsCardsPro)$/, ""))}.` : "Precio de la guía de PriceCharting: no hay ventas recientes suficientes para calcular la mediana."} En los sellados el precio es la <b>mediana de las últimas 10 ventas reales</b> de los últimos 30 días (eBay y TCGplayer, vía PriceCharting), sin lotes ni cajas abiertas; si hay menos de 3, las 5 últimas de 90 días. Así una venta suelta muy cara o muy barata no lo mueve.</div>` : ""}
       <h4>Últimas ventas</h4>${ventasHTML}
     </section>
     ${popHTML}
