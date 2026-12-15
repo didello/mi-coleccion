@@ -20,6 +20,9 @@ TEX = os.path.join(AQUI, "texturas")
 
 # Caja de pie con la tapa al frente (metros).
 ANCHO, FONDO, ALTO = 0.191, 0.089, 0.165
+# MEDIDAS="ancho,fondo,alto" (metros) para otra caja con la misma forma, p. ej. una booster box.
+if os.environ.get("MEDIDAS"):
+    ANCHO, FONDO, ALTO = (float(v) for v in os.environ["MEDIDAS"].split(","))
 w, d = ANCHO / 2, FONDO / 2
 BISEL = 0.0025  # cantos ligeramente redondeados
 
@@ -39,7 +42,12 @@ def material(nombre, fichero):
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
     bsdf.inputs["Roughness"].default_value = 0.45
     # Retractilado: capa brillante por encima del cartón (KHR_materials_clearcoat en el glTF).
-    for nombre_in, valor in (("Coat Weight", 0.3), ("Coat Roughness", 0.12)):
+    # MATE=1 (booster box): casi sin brillo, para que no queden manchas blancas de reflejo sobre lo impreso.
+    mate = os.environ.get("MATE") == "1"
+    ajustes = (("Coat Weight", 0.0), ("Specular IOR Level", 0.15)) if mate else (("Coat Weight", 0.3), ("Coat Roughness", 0.12))
+    if mate:
+        bsdf.inputs["Roughness"].default_value = 0.7
+    for nombre_in, valor in ajustes:
         if nombre_in in bsdf.inputs:
             bsdf.inputs[nombre_in].default_value = valor
     return m

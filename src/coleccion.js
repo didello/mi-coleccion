@@ -67,7 +67,7 @@ const platOf = (it) => {
   return x === "PSX" || x === "PSONE" ? "PS1" : x === "PSVITA" ? "VITA" : x;
 };
 const RACK_GROUPS = [["PS5"], ["PS4"], ["PS3"], ["PS2"], ["PSP", "VITA"], ["PS1"]];
-const MODELS_V = "15";
+const MODELS_V = "16";
 const modelo = (f) => `${import.meta.env.BASE_URL}modelos/${f}?v=${MODELS_V}`;
 const MODELS3D = [
   { re: /juke[\s-]*box|game music collection/i, src: "gameboy-jukebox.glb" },
@@ -78,6 +78,9 @@ const MODELS3D = [
   { re: /(elite[\s-]*trainer[\s-]*box|\betb\b).*30th|30th.*(elite[\s-]*trainer[\s-]*box|\betb\b)/i, src: "etb-30th.glb" },
   // Chaos Rising: la caja de la ETB 30th (misma forma y medidas) con sus caras (blender/etb-chaos-rising), como en la app.
   { re: /(elite[\s-]*trainer[\s-]*box|\betb\b).*chaos[\s-]*rising|chaos[\s-]*rising.*(elite[\s-]*trainer[\s-]*box|\betb\b)/i, src: "etb-chaos-rising.glb" },
+  // Booster box de Dragon Ball Masters B32 (blender/booster-chromatic-ascension, la caja de la ETB con sus medidas reales:
+  // 14 × 12,2 × 5,7 cm, de la ficha de Origin Gaming).
+  { re: /chromatic[\s-]*ascension/i, src: "booster-chromatic-ascension.glb" },
 ];
 const model3d = (it) => MODELS3D.find((m) => m.re.test(it.name || ""));
 // Láminas colgadas en la pared de ladrillo (fuera de la vitrina): papel con su cara y su trasera (fotos del usuario
