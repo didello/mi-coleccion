@@ -81,34 +81,36 @@ function grafica(cont, linea, ventas, { mensual, color }) {
   const geo = [];
   linea.forEach((p) => { g += `<circle cx="${x(p.d)}" cy="${y(p.v)}" r="2.6" fill="${color}"/>`; geo.push({ x: x(p.d), y: y(p.v), k: "m", d: p.d, v: p.v }); });
   ventas.forEach((s) => { g += `<circle cx="${x(s.d)}" cy="${y(s.p)}" r="4.3" fill="#34d26b" stroke="#0b1222" stroke-width="1.5"/>`; geo.push({ x: x(s.d), y: y(s.p), k: "s", d: s.d, v: s.p, t: s.t }); });
-  cont.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Evolución del precio">${g}</svg><i class="fg-aro" hidden></i><div class="fg-tip" hidden></div>`;
-  const svg = cont.querySelector("svg"), aro = cont.querySelector(".fg-aro"), tip = cont.querySelector(".fg-tip");
+  // El detalle va en una franja fija encima de la gráfica (no flota sobre ella), y una línea vertical marca el punto.
+  const AYUDA = `<span class="fg-tip-ayuda">Pasa el cursor o el dedo por la gráfica para ver cada precio.</span>`;
+  cont.innerHTML = `<div class="fg-tip" aria-live="polite">${AYUDA}</div><div class="fg-plot"><svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Evolución del precio">${g}</svg><i class="fg-vl" hidden></i><i class="fg-aro" hidden></i></div>`;
+  const plot = cont.querySelector(".fg-plot"), svg = cont.querySelector("svg"), aro = cont.querySelector(".fg-aro"), vl = cont.querySelector(".fg-vl"), tip = cont.querySelector(".fg-tip");
   const tendenciaEn = (d) => { // precio de la línea ese día (entre dos meses, la parte proporcional)
     if (!linea.length) return null; const t = T(d);
     if (t <= T(linea[0].d)) return linea[0].v;
     for (let i = 1; i < linea.length; i++) if (t <= T(linea[i].d)) { const a = linea[i - 1], b = linea[i], f = (t - T(a.d)) / (T(b.d) - T(a.d)); return a.v + (b.v - a.v) * f; }
     return linea.at(-1).v;
   };
-  const quitar = () => { tip.hidden = aro.hidden = true; };
+  const quitar = () => { aro.hidden = vl.hidden = true; tip.innerHTML = AYUDA; };
   let temp = 0;
   cont.onpointerleave = quitar;
   cont.onpointerup = cont.onpointercancel = (e) => { if (e.pointerType !== "mouse") { clearTimeout(temp); temp = setTimeout(quitar, 1500); } };
   cont.onpointermove = cont.onpointerdown = (e) => {
     clearTimeout(temp);
     if (!geo.length) return;
-    const r = svg.getBoundingClientRect(), br = cont.getBoundingClientRect(), sx = r.width / w, sy = r.height / h;
+    const r = svg.getBoundingClientRect(), br = plot.getBoundingClientRect(), sx = r.width / w, sy = r.height / h;
     const mx = (e.clientX - r.left) / sx, my = (e.clientY - r.top) / sy;
     let p = null, best = Infinity;
     for (const q of geo) { const dd = (q.x - mx) ** 2 + ((q.y - my) * 0.6) ** 2; if (dd < best) { best = dd; p = q; } }
     const px = r.left - br.left + p.x * sx, py = r.top - br.top + p.y * sy;
-    aro.style.cssText = `left:${px}px;top:${py}px;border-color:${p.k === "s" ? "#34d26b" : color}`;
+    const col = p.k === "s" ? "#34d26b" : color;
+    aro.style.cssText = `left:${px}px;top:${py}px;border-color:${col}`;
+    vl.style.cssText = `left:${px}px;top:${r.top - br.top + P[0] * sy}px;height:${(h - P[0] - P[2]) * sy}px;background:${col}`;
     if (p.k === "s") {
       const tv = mensual ? tendenciaEn(p.d) : null, dv = tv ? p.v - tv : null;
-      tip.innerHTML = `<b>Venta · ${esc(dateES(p.d))}</b><span>Vendida por <em>${fmt(p.v)}</em></span>${tv ? `<span>Tendencia ese día <em>${fmt(tv)}</em></span><span class="${dv >= 0 ? "pos" : "neg"}">${dv >= 0 ? "+" : "−"}${fmt(Math.abs(dv))} · ${pct(dv / tv)} ${dv >= 0 ? "por encima" : "por debajo"}</span>` : ""}${p.t ? `<span class="fg-tt">${esc(p.t)}</span>` : ""}`;
-    } else tip.innerHTML = mensual ? `<b>PriceCharting · ${MESL[+p.d.slice(5, 7) - 1]} ${p.d.slice(0, 4)}</b><span>Precio del mes <em>${fmt(p.v)}</em></span>` : `<b>${esc(dateES(p.d))}</b><span>Precio <em>${fmt(p.v)}</em></span>`;
-    tip.hidden = aro.hidden = false;
-    const tw = tip.offsetWidth, izq = px + 14 + tw > br.width ? px - 14 - tw : px + 14;
-    tip.style.left = Math.max(0, izq) + "px"; tip.style.top = Math.max(0, py - tip.offsetHeight - 10) + "px";
+      tip.innerHTML = `<div class="fg-tip-l1"><i style="background:#34d26b"></i><b>Venta · ${esc(dateES(p.d))}</b><em>${fmt(p.v)}</em>${tv ? `<span class="${dv >= 0 ? "pos" : "neg"}">${dv >= 0 ? "+" : "−"}${pct(Math.abs(dv) / tv)} vs. tendencia (${fmt(tv)})</span>` : ""}</div>${p.t ? `<div class="fg-tt" title="${esc(p.t)}">${esc(p.t)}</div>` : ""}`;
+    } else tip.innerHTML = `<div class="fg-tip-l1"><i style="background:${color}"></i><b>${mensual ? `PriceCharting · ${MESL[+p.d.slice(5, 7) - 1]} ${p.d.slice(0, 4)}` : esc(dateES(p.d))}</b><em>${fmt(p.v)}</em><span>${mensual ? "precio del mes" : "precio"}</span></div>`;
+    aro.hidden = vl.hidden = false;
   };
 }
 

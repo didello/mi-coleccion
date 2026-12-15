@@ -1173,16 +1173,17 @@ function cuadroVertical(dir) {
 function flechas() {
   let l = [], i = -1;
   let pilaV = null;
-  if (enPieza() && piezaSel) { const e = enPila(); l = e.l; i = l.indexOf(e.base); if (e.pila.length > 1) pilaV = e; }
+  let vPieza = null;
+  if (enPieza() && piezaSel) { const e = enPila(); l = e.l; i = l.indexOf(e.base); if (e.pila.length > 1) pilaV = e; vPieza = { arr: destinoVertical(-1), abj: destinoVertical(1) }; }
   else if (enCuadro()) { l = cuadros(); i = l.indexOf(actual); }
   const ver = l.length > 1 && i >= 0;
   btnAnt.classList.toggle("oculto", !ver); btnSig.classList.toggle("oculto", !ver);
   btnAnt.disabled = !ver || i === 0; btnSig.disabled = !ver || i === l.length - 1;
   // Arriba y abajo: entre cuadros, o entre las cajas de un montón; si no hay nada en esa dirección, la flecha sale apagada.
-  const vert = (enCuadro() && l.length > 1) || !!pilaV;
+  const vert = (enCuadro() && l.length > 1) || !!pilaV || !!(vPieza && (vPieza.arr || vPieza.abj));
   btnArr.classList.toggle("oculto", !vert); btnAbj.classList.toggle("oculto", !vert);
-  btnArr.classList.toggle("en-pila", !!pilaV); btnAbj.classList.toggle("en-pila", !!pilaV);
-  if (pilaV) { btnArr.disabled = pilaV.j >= pilaV.pila.length - 1; btnAbj.disabled = pilaV.j <= 0; }
+  btnArr.classList.toggle("en-pila", !!vPieza); btnAbj.classList.toggle("en-pila", !!vPieza);
+  if (vPieza) { btnArr.disabled = !vPieza.arr; btnAbj.disabled = !vPieza.abj; }
   else { btnArr.disabled = !vert || !cuadroVertical(-1); btnAbj.disabled = !vert || !cuadroVertical(1); }
   if (movilAbierto()) [btnAnt, btnSig, btnArr, btnAbj].forEach((b) => b.classList.add("oculto"));
 }
@@ -1211,9 +1212,28 @@ function irCuadro(paso) {
   const l = cuadros();
   volarACuadro(l[l.indexOf(actual) + paso]);
 }
+// Arriba (dir -1) o abajo (dir 1) desde la pieza abierta: primero dentro de su montón; si no hay más cajas en esa
+// dirección, al montón de la balda de arriba o de abajo que queda más alineado. Bajando se entra por la caja de
+// arriba del montón (si hay dos) y subiendo por la de abajo; si es una sola, a esa.
+function destinoVertical(dir) {
+  if (!piezaSel || !actual) return null;
+  const { l, base, pila, j } = enPila();
+  if (j >= 0 && pila[j - dir]) return pila[j - dir];
+  if (!base) return null;
+  const derecha = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), actual.normal).normalize();
+  const caja = (p) => { const c = new THREE.Box3(); for (const q of actual.piezas) if (q.it === p.it) c.expandByObject(q.obj); return c; };
+  const c0 = caja(base), x0 = c0.getCenter(new THREE.Vector3()).dot(derecha);
+  const cands = l.filter((b) => b !== base).map((b) => { const c = caja(b); return { b, dy: (c0.min.y - c.min.y) * dir, dx: Math.abs(c.getCenter(new THREE.Vector3()).dot(derecha) - x0) }; })
+    .filter((c) => c.dy > 0.05);
+  if (!cands.length) return null;
+  const balda = Math.min(...cands.map((c) => c.dy));
+  const mejor = cands.filter((c) => c.dy < balda + 0.05).sort((a, b) => a.dx - b.dx)[0].b;
+  const p2 = mejor.pila && mejor.pila.length ? mejor.pila : [mejor];
+  return dir > 0 ? p2[p2.length - 1] : p2[0];
+}
 function irVertical(dir) {
   if (formAbierto()) return;
-  if (modo === "pieza" && piezaSel) { const { pila, j } = enPila(); if (j >= 0) irPiezaVecina(pila[j - dir]); return; }
+  if (modo === "pieza" && piezaSel) { irPiezaVecina(destinoVertical(dir)); return; }
   if (modo !== "mueble") return;
   const m = cuadroVertical(dir);
   if (m) vinoVertical = { desde: actual, a: m, dir };

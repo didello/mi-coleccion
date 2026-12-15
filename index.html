@@ -254,10 +254,16 @@
     .fg-graf svg { display: block; overflow: visible; }
     .fg-gl { stroke: rgba(255,255,255,.07); } .fg-ax { fill: #8090b0; font-size: 10.5px; font-family: Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
     .fg-aro { position: absolute; width: 12px; height: 12px; margin: -8px 0 0 -8px; border: 2px solid; border-radius: 50%; pointer-events: none; }
-    .fg-tip { position: absolute; z-index: 2; min-width: 150px; max-width: 230px; padding: 8px 10px; border-radius: 10px; background: #0b1222; border: 1px solid rgba(255,255,255,.14);
-      font-size: 12px; line-height: 1.5; pointer-events: none; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
-    .fg-tip b { display: block; font-weight: 600; margin-bottom: 2px; } .fg-tip span { display: block; color: #9fb0cf; } .fg-tip em { font-style: normal; color: #EEF1F7; font-weight: 600; }
-    .fg-tip .fg-tt { font-size: 11px; margin-top: 3px; }
+    .fg-plot { position: relative; }
+    .fg-vl { position: absolute; width: 1px; margin-left: -.5px; opacity: .45; pointer-events: none; }
+    .fg-tip { min-height: 42px; padding: 6px 10px; margin-bottom: 6px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+      font-size: 12px; line-height: 1.45; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+    .fg-tip-ayuda { color: #8090b0; }
+    .fg-tip-l1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+    .fg-tip-l1 i { width: 8px; height: 8px; border-radius: 50%; align-self: center; flex: 0 0 auto; }
+    .fg-tip b { font-weight: 600; color: #cfd7e6; } .fg-tip em { font-style: normal; color: #EEF1F7; font-weight: 700; font-size: 13px; }
+    .fg-tip span { color: #9fb0cf; } .fg-tip .pos { color: #34d26b; } .fg-tip .neg { color: #ff6b6b; }
+    .fg-tip .fg-tt { font-size: 11px; color: #8090b0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .fg-ley { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: #9fb0cf; margin-bottom: 8px; }
     .fg-ley i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
     .fg-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0; } .fg-stats.uno { grid-template-columns: 1fr; }
