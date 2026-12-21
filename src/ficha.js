@@ -134,7 +134,7 @@ function panelHTML(it, D, est) {
     const mia = miClave === k, propia = mia && m[k] == null && it.value != null && (it.source === "guia" || it.source === "ebay"), v = propia ? it.value : m[k];
     return `<div class="fg-stat${mia ? " me" : ""}"><div class="l">${l}${mia ? " · la tuya" : ""}</div><div class="v">${fmt(v)}</div><div class="s">${propia ? "tu referencia de precio" : v == null ? "sin ventas" : "mercado"}</div></div>`;
   };
-  const mensual = md.pc && (md.pc.monthly || []).length;
+  const mensual = it.source !== "ebay" && md.pc && (md.pc.monthly || []).length;   // con eBay, la gráfica es de eBay
   const ventas = it.lastSales;
   // Piezas valoradas con eBay: sus ventas apuntadas a mano (PriceCharting no tiene ventas de ellas).
   const ebay = it.source === "ebay", vEbay = ebay ? ventasDe(it) : [];
@@ -245,7 +245,7 @@ function medianaMovil(ventas, n = 10) {
 function pintarGrafica(cont, it, D) {
   const g = cont.querySelector("[data-graf]");
   if (g) {
-    const md = D.media[it.id] || {}, mensual = md.pc && (md.pc.monthly || []).length;
+    const md = D.media[it.id] || {}, mensual = it.source !== "ebay" && md.pc && (md.pc.monthly || []).length;
     let linea, ventas = [];
     if (mensual) {
       const ult = md.pc.monthly.at(-1)[0], desdeF = new Date(new Date(ult + "T12:00:00").setFullYear(new Date(ult + "T12:00:00").getFullYear() - 1)).toISOString().slice(0, 10);
