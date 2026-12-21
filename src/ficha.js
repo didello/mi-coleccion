@@ -55,7 +55,7 @@ const nuevoId = () => { const abc = "abcdefghijklmnopqrstuvwxyz0123456789"; retu
 const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"];
 const MESL = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 function pasoRedondo(r, n) { const raw = r / Math.max(1, n), mag = Math.pow(10, Math.floor(Math.log10(raw || 1))); for (const m of [1, 2, 2.5, 5, 10]) if (raw <= m * mag) return m * mag; return 10 * mag; }
-function grafica(cont, linea, ventas, { mensual, color }) {
+function grafica(cont, linea, ventas, { mensual, color, etiqueta }) {
   const w = Math.max(280, Math.round(cont.clientWidth || 380)), h = 180, P = [12, 14, 24, 56];
   const T = (d) => +new Date(d + "T12:00:00");
   const ts = [...linea.map((p) => T(p.d)), ...ventas.map((s) => T(s.d))], t0 = Math.min(...ts), t1 = Math.max(...ts);
@@ -108,9 +108,9 @@ function grafica(cont, linea, ventas, { mensual, color }) {
     aro.style.cssText = `left:${px}px;top:${py}px;border-color:${col}`;
     vl.style.cssText = `left:${px}px;top:${r.top - br.top + P[0] * sy}px;height:${(h - P[0] - P[2]) * sy}px;background:${col}`;
     if (p.k === "s") {
-      const tv = mensual ? tendenciaEn(p.d) : null, dv = tv ? p.v - tv : null;
+      const tv = mensual || etiqueta ? tendenciaEn(p.d) : null, dv = tv ? p.v - tv : null;
       tip.innerHTML = `<div class="fg-tip-l1"><i style="background:#34d26b"></i><b>Venta · ${esc(dateES(p.d))}</b><em>${fmt(p.v)}</em>${tv ? `<span class="${dv >= 0 ? "pos" : "neg"}">${dv >= 0 ? "+" : "−"}${pct(Math.abs(dv) / tv)} vs. tendencia (${fmt(tv)})</span>` : ""}</div>${p.t ? `<div class="fg-tt" title="${esc(p.t)}">${esc(p.t)}</div>` : ""}`;
-    } else tip.innerHTML = `<div class="fg-tip-l1"><i style="background:${color}"></i><b>${mensual ? `PriceCharting · ${MESL[+p.d.slice(5, 7) - 1]} ${p.d.slice(0, 4)}` : esc(dateES(p.d))}</b><em>${fmt(p.v)}</em><span>${mensual ? "precio del mes" : "precio"}</span></div>`;
+    } else tip.innerHTML = `<div class="fg-tip-l1"><i style="background:${color}"></i><b>${mensual ? `PriceCharting · ${MESL[+p.d.slice(5, 7) - 1]} ${p.d.slice(0, 4)}` : esc(dateES(p.d))}</b><em>${fmt(p.v)}</em><span>${mensual ? "precio del mes" : etiqueta || "precio"}</span></div>`;
     aro.hidden = vl.hidden = false;
   };
 }
@@ -162,7 +162,7 @@ function panelHTML(it, D, est) {
 
     <section>
       <div class="fg-cab"><h3>Tendencia</h3>${tr == null ? `<span class="fg-pill flat">sin datos</span>` : `<span class="fg-pill ${Math.abs(tr) < 0.005 ? "flat" : tr > 0 ? "up" : "down"}">${tr > 0.005 ? "▲" : tr < -0.005 ? "▼" : "•"} ${pct(tr)} · 30 d</span>`}</div>
-      ${mensual || h.length || vEbay.length ? `<div class="fg-graf" data-graf></div>${mensual ? `<div class="fg-ley"><span><i style="background:#f5c84b"></i>Precio mensual (PriceCharting)</span><span><i style="background:#34d26b"></i>Venta real</span></div>` : vEbay.length ? `<div class="fg-ley"><span><i style="background:${tr != null && tr < -0.005 ? "#ff8a80" : "#c6f36b"}"></i>Tu precio</span><span><i style="background:#34d26b"></i>Venta en eBay</span></div>` : ""}` : `<div class="fg-msg">Aún no hay historial de precios para esta pieza.</div>`}
+      ${mensual || h.length || vEbay.length ? `<div class="fg-graf" data-graf></div>${mensual ? `<div class="fg-ley"><span><i style="background:#f5c84b"></i>Precio mensual (PriceCharting)</span><span><i style="background:#34d26b"></i>Venta real</span></div>` : vEbay.length ? `<div class="fg-ley"><span><i style="background:#f5c84b"></i>Mediana de las últimas 10 ventas (eBay)</span><span><i style="background:#34d26b"></i>Venta en eBay</span></div>` : ""}` : `<div class="fg-msg">Aún no hay historial de precios para esta pieza.</div>`}
       <div class="fg-stats">
         <div class="fg-stat"><div class="l">Media 7 días</div><div class="v">${a7 ? fmt(a7.v) : "—"}</div><div class="s">${nMed(a7)}</div></div>
         <div class="fg-stat"><div class="l">Media 30 días</div><div class="v">${a30 ? fmt(a30.v) : "—"}</div><div class="s">${nMed(a30)}</div></div>
@@ -232,6 +232,15 @@ let abierta = null;
 export const fichaAbierta = () => !!abierta;
 export function cerrarFicha() { if (abierta) abierta.cerrar(); }
 
+// Mediana de las últimas n ventas (como mucho) en cada fecha con ventas: [{d, v}] de la más vieja a la más nueva.
+function medianaMovil(ventas, n = 10) {
+  const asc = [...ventas].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)), dias = [...new Set(asc.map((s) => s.d))];
+  return dias.map((d) => {
+    const v = asc.filter((s) => s.d <= d).slice(-n).map((s) => s.p).sort((a, b) => a - b), m = v.length >> 1;
+    return { d, v: Math.round((v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2) * 100) / 100 };
+  });
+}
+
 // Dibuja la gráfica de la ficha dentro de cont (si el panel tiene su hueco [data-graf]).
 function pintarGrafica(cont, it, D) {
   const g = cont.querySelector("[data-graf]");
@@ -244,15 +253,17 @@ function pintarGrafica(cont, it, D) {
       ventas = (md.pc.sales || []).filter((s) => s.d >= desdeF);
     } else {
       linea = hist(it).map((p) => ({ d: p.d, v: p.v }));
-      // Piezas con «Usar ventas de eBay»: su precio día a día y, encima, las ventas de eBay apuntadas (último año).
+      // Piezas con «Usar ventas de eBay»: en vez del precio de PriceCharting (no lo hay), la línea es la mediana de
+      // las últimas 10 ventas de eBay en cada fecha con ventas (la misma regla con la que se pone su precio), y
+      // encima las ventas de eBay apuntadas como puntos (último año).
       if (it.source === "ebay") {
-        const desdeF = haceDias(365);
-        linea = linea.filter((p) => p.d >= desdeF);
-        ventas = ventasDe(it).filter((s) => s.d >= desdeF).map((s) => ({ d: s.d, p: s.p, t: (s.t || "") + (s.o ? " · oferta aceptada (precio real más bajo)" : "") }));
+        const desdeF = haceDias(365), todas = ventasDe(it);
+        linea = medianaMovil(todas).filter((p) => p.d >= desdeF);
+        ventas = todas.filter((s) => s.d >= desdeF).map((s) => ({ d: s.d, p: s.p, t: (s.t || "") + (s.o ? " · oferta aceptada (precio real más bajo)" : "") }));
       }
     }
-    const tr = tendencia(it, 30);
-    grafica(g, linea, ventas, { mensual: !!mensual, color: mensual ? "#f5c84b" : tr != null && tr < -0.005 ? "#ff8a80" : "#c6f36b" });
+    const tr = tendencia(it, 30), ebay = !mensual && it.source === "ebay";
+    grafica(g, linea, ventas, { mensual: !!mensual, color: mensual || ebay ? "#f5c84b" : tr != null && tr < -0.005 ? "#ff8a80" : "#c6f36b", etiqueta: ebay ? "mediana de las últimas 10 ventas" : "" });
   }
 }
 
