@@ -220,6 +220,7 @@ for (const row of items) {
     }
   } else kept++;
 
+  // (Las ventas de eBay apuntadas a mano, `ebaySales`, se quedan como están: ver src/ventas-ebay.js.)
   // Últimas ventas y gráfica de su ficha (historial mensual + ventas), solo si el precio sale de la guía
   // (si no, podrían ser de otra versión). La gráfica va en media para no cargar el documento de la pieza.
   const mkey = `${row.user_id}/${row.id}`;

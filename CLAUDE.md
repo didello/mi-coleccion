@@ -10,6 +10,16 @@ Algunas piezas no tienen datos en PriceCharting: sobre todo cartas de Dragon Bal
 - **Cuando PriceCharting tenga datos:** el día 1, antes de calcular, Claude Duet comprueba si alguna de estas piezas ya tiene ventas en PriceCharting. Si las tiene, le quita la marca «Usar ventas de eBay» para que la revisión diaria la vuelva a valorar sola.
 - **No cambiar sin hablarlo con Diego:** cualquier cambio en `update-prices.mjs` tiene que seguir respetando las piezas con `source: "ebay"`.
 
+## Ventas de eBay en la ficha (piezas con «Usar ventas de eBay»)
+
+PriceCharting no tiene ventas de estas piezas, así que su ficha usaba un hueco vacío. Desde el 21 dic 2026:
+
+- **Dónde están:** en el documento de la pieza (`items`), campo `ebaySales`: `[{ d, p, t, n, o }]` = fecha, precio USD sin envío, título corto, número de artículo de eBay y `o: true` si se aceptó una oferta (el precio es el publicado; el real fue más bajo). Código en `src/ventas-ebay.js`.
+- **Qué se ve:** en la ficha de la pieza (`src/ficha.js`), «Últimas ventas (eBay)» enseña las 5 últimas con enlace a cada venta, y la gráfica dibuja el precio de la pieza día a día con las ventas de eBay del último año como puntos verdes. Los sellados con eBay explican que su precio sale de ventas de eBay.
+- **Cómo se añaden ventas nuevas:** en la vista sin 3D (`src/sinwebgl.js`, la que abre el navegador en la nube en GitHub Pages), en la fila de la pieza, «Ventas de eBay apuntadas» → pegar líneas con el mismo formato del registro de ventas de Claude Duet: `AAAA-MM-DD | precio | sí/no | título | número de artículo` (una por línea) → «Añadir ventas». No repite números de artículo, así que se puede pegar el registro entero otra vez. Necesita la sesión de Diego (él escribe la contraseña en el formulario seguro).
+- **Comprobar:** pulsando el nombre de la pieza en esa vista se abre la parte de arriba de su ficha (la misma que en la habitación), con la gráfica y las últimas ventas.
+- **La revisión diaria no lo toca:** `scripts/update-prices.mjs` guarda la pieza entera y conserva `ebaySales`. Si la pieza pasa a «Guía», la ficha vuelve a usar las ventas de PriceCharting.
+
 Este repositorio es público: aquí no van precios, listas de piezas ni claves.
 
 ## Vista sin 3D (navegadores sin WebGL)

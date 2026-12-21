@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { supabase } from "./supabase.js";
+import { ventasDe, enlaceVenta } from "./ventas-ebay.js";
 
 // --- Formatos y reglas (los de la app) -------------------------------------------------------------------------
 const CATS = { pokemon: "Pokémon", dragonball: "Dragon Ball", futbol: "Fútbol", arte: "Arte", videojuegos: "Videojuegos", vhs: "VHS", otro: "Otro" };
@@ -135,7 +136,13 @@ function panelHTML(it, D, est) {
   };
   const mensual = md.pc && (md.pc.monthly || []).length;
   const ventas = it.lastSales;
-  const ventasHTML = !ventas ? `<div class="fg-msg">${it.source === "guia" && it.ref ? "Aparecerán tras la próxima revisión de precios." : "No hay ventas de esta pieza en PriceCharting."}</div>`
+  // Piezas valoradas con eBay: sus ventas apuntadas a mano (PriceCharting no tiene ventas de ellas).
+  const ebay = it.source === "ebay", vEbay = ebay ? ventasDe(it) : [];
+  const filaEbay = (s) => { const u = enlaceVenta(s), d = `<span class="sd">${esc(dateES(s.d))}</span><span class="st">${esc(s.t || "Venta sin título")}${s.o ? ` <em class="fg-oferta" title="Se aceptó una oferta: el precio real fue más bajo y eBay no lo enseña">· oferta aceptada</em>` : ""}</span><span class="sp">${fmt(s.p)}</span>`; return u ? `<a class="fg-venta" href="${esc(u)}" target="_blank" rel="noopener" title="Ver la venta en eBay">${d}</a>` : `<div class="fg-venta">${d}</div>`; };
+  const ventasHTML = ebay ? (vEbay.length
+      ? vEbay.slice(0, 5).map(filaEbay).join("") + `<div class="fg-msg">${vEbay.length} venta${vEbay.length > 1 ? "s" : ""} de eBay apuntada${vEbay.length > 1 ? "s" : ""} (precio sin envío)${vEbay.length > 5 ? "; en la gráfica salen todas" : ""}. <a href="${esc(ventasEbay(it))}" target="_blank" rel="noopener">Ver vendidos en eBay</a></div>`
+      : `<div class="fg-msg">Todavía no hay ventas de eBay apuntadas para esta pieza.</div>`)
+    : !ventas ? `<div class="fg-msg">${it.source === "guia" && it.ref ? "Aparecerán tras la próxima revisión de precios." : "No hay ventas de esta pieza en PriceCharting."}</div>`
     : !ventas.length ? `<div class="fg-msg">PriceCharting no tiene ventas recientes de esta pieza.</div>`
     : ventas.map((s) => { const d = `<span class="sd">${esc(dateES(s.d))}</span><span class="st">${esc(s.t || "Venta sin título")}</span><span class="sp">${fmt(s.p)}</span>`; return s.u ? `<a class="fg-venta" href="${esc(s.u)}" target="_blank" rel="noopener" title="Ver la venta en eBay">${d}</a>` : `<div class="fg-venta">${d}</div>`; }).join("");
   const pop = md.pop, g = notaPartes(it.grade);
@@ -155,7 +162,7 @@ function panelHTML(it, D, est) {
 
     <section>
       <div class="fg-cab"><h3>Tendencia</h3>${tr == null ? `<span class="fg-pill flat">sin datos</span>` : `<span class="fg-pill ${Math.abs(tr) < 0.005 ? "flat" : tr > 0 ? "up" : "down"}">${tr > 0.005 ? "▲" : tr < -0.005 ? "▼" : "•"} ${pct(tr)} · 30 d</span>`}</div>
-      ${mensual || h.length ? `<div class="fg-graf" data-graf></div>${mensual ? `<div class="fg-ley"><span><i style="background:#f5c84b"></i>Precio mensual (PriceCharting)</span><span><i style="background:#34d26b"></i>Venta real</span></div>` : ""}` : `<div class="fg-msg">Aún no hay historial de precios para esta pieza.</div>`}
+      ${mensual || h.length || vEbay.length ? `<div class="fg-graf" data-graf></div>${mensual ? `<div class="fg-ley"><span><i style="background:#f5c84b"></i>Precio mensual (PriceCharting)</span><span><i style="background:#34d26b"></i>Venta real</span></div>` : vEbay.length ? `<div class="fg-ley"><span><i style="background:${tr != null && tr < -0.005 ? "#ff8a80" : "#c6f36b"}"></i>Tu precio</span><span><i style="background:#34d26b"></i>Venta en eBay</span></div>` : ""}` : `<div class="fg-msg">Aún no hay historial de precios para esta pieza.</div>`}
       <div class="fg-stats">
         <div class="fg-stat"><div class="l">Media 7 días</div><div class="v">${a7 ? fmt(a7.v) : "—"}</div><div class="s">${nMed(a7)}</div></div>
         <div class="fg-stat"><div class="l">Media 30 días</div><div class="v">${a30 ? fmt(a30.v) : "—"}</div><div class="s">${nMed(a30)}</div></div>
@@ -171,10 +178,12 @@ function panelHTML(it, D, est) {
           : mt("sealed", "Sellado")) : esCarta(it) ? mt("raw", "Raw") + mt("psa9", "PSA 9") + mt("psa10", "PSA 10")
         : `<div class="fg-stat me"><div class="l">Precio de referencia · la tuya</div><div class="v">${fmt(it.value)}</div><div class="s">${it.value == null ? "sin ventas todavía" : esc(it.sourceName || SRC[it.source] || "")}</div></div>`}</div>
       ${m.note ? `<div class="fg-msg">${esc(m.note)}</div>` : ""}
-      ${isSealed(it) && !isGame(it) ? `<div class="fg-aviso">${mediana ? `Precio = ${esc(it.sourceName.replace(/ · (PriceCharting|SportsCardsPro)$/, ""))}.` : "Precio de la guía de PriceCharting: no hay ventas recientes suficientes para calcular la mediana."} En los sellados el precio es la <b>mediana de las últimas 10 ventas reales</b> de los últimos 30 días (eBay y TCGplayer, vía PriceCharting), sin lotes ni cajas abiertas; si hay menos de 3, las 5 últimas de 90 días. Así una venta suelta muy cara o muy barata no lo mueve.</div>` : ""}
-      <h4>Últimas ventas</h4>${ventasHTML}
+      ${isSealed(it) && !isGame(it) && ebay ? `<div class="fg-aviso">Precio puesto a mano con las <b>ventas cerradas de eBay</b>${it.valueDate ? ` (${esc(dateES(it.valueDate))})` : ""}: la mediana de las últimas ventas de cajas selladas, sin lotes ni cajas abiertas. PriceCharting no tiene ventas de esta caja; las de eBay salen abajo y en la gráfica.</div>` : ""}
+      ${isSealed(it) && !isGame(it) && !ebay ? `<div class="fg-aviso">${mediana ? `Precio = ${esc(it.sourceName.replace(/ · (PriceCharting|SportsCardsPro)$/, ""))}.` : "Precio de la guía de PriceCharting: no hay ventas recientes suficientes para calcular la mediana."} En los sellados el precio es la <b>mediana de las últimas 10 ventas reales</b> de los últimos 30 días (eBay y TCGplayer, vía PriceCharting), sin lotes ni cajas abiertas; si hay menos de 3, las 5 últimas de 90 días. Así una venta suelta muy cara o muy barata no lo mueve.</div>` : ""}
+      <h4>Últimas ventas${ebay ? " (eBay)" : ""}</h4>${ventasHTML}
     </section>
     ${popHTML}
+    <!--fin-resumen-->
 
     <section>
       <h3>Datos</h3>
@@ -222,6 +231,49 @@ function panelHTML(it, D, est) {
 let abierta = null;
 export const fichaAbierta = () => !!abierta;
 export function cerrarFicha() { if (abierta) abierta.cerrar(); }
+
+// Dibuja la gráfica de la ficha dentro de cont (si el panel tiene su hueco [data-graf]).
+function pintarGrafica(cont, it, D) {
+  const g = cont.querySelector("[data-graf]");
+  if (g) {
+    const md = D.media[it.id] || {}, mensual = md.pc && (md.pc.monthly || []).length;
+    let linea, ventas = [];
+    if (mensual) {
+      const ult = md.pc.monthly.at(-1)[0], desdeF = new Date(new Date(ult + "T12:00:00").setFullYear(new Date(ult + "T12:00:00").getFullYear() - 1)).toISOString().slice(0, 10);
+      linea = md.pc.monthly.filter((p) => p[0] >= desdeF).map((p) => ({ d: p[0], v: p[1] }));
+      ventas = (md.pc.sales || []).filter((s) => s.d >= desdeF);
+    } else {
+      linea = hist(it).map((p) => ({ d: p.d, v: p.v }));
+      // Piezas con «Usar ventas de eBay»: su precio día a día y, encima, las ventas de eBay apuntadas (último año).
+      if (it.source === "ebay") {
+        const desdeF = haceDias(365);
+        linea = linea.filter((p) => p.d >= desdeF);
+        ventas = ventasDe(it).filter((s) => s.d >= desdeF).map((s) => ({ d: s.d, p: s.p, t: (s.t || "") + (s.o ? " · oferta aceptada (precio real más bajo)" : "") }));
+      }
+    }
+    const tr = tendencia(it, 30);
+    grafica(g, linea, ventas, { mensual: !!mensual, color: mensual ? "#f5c84b" : tr != null && tr < -0.005 ? "#ff8a80" : "#c6f36b" });
+  }
+}
+
+// Solo la parte de arriba de la ficha (valor, tendencia con su gráfica, precios de mercado y últimas ventas), sin
+// visor 3D ni botones: la abre la vista sin 3D (src/sinwebgl.js) para ver lo mismo que la ficha de la habitación.
+export function abrirResumenFicha({ it, D, alCerrar }) {
+  if (abierta) abierta.cerrar(true);
+  document.getElementById("fichaG")?.remove();
+  const raiz = document.createElement("div");
+  raiz.id = "fichaG"; raiz.className = "dentro resumen";
+  raiz.innerHTML = `<button type="button" class="fg-cerrar">✕ Volver a la lista</button><aside class="fg-panel" tabindex="-1"><div class="fg-cont"></div></aside>`;
+  document.body.append(raiz);
+  const cont = raiz.querySelector(".fg-cont");
+  cont.innerHTML = panelHTML(it, { media: {}, ajustes: {}, ...D }, { vender: false, borrar: false }).split("<!--fin-resumen-->")[0];
+  pintarGrafica(cont, it, { media: {}, ...D });
+  const cerrar = () => { raiz.remove(); removeEventListener("keydown", tecla); alCerrar && alCerrar(); };
+  const tecla = (e) => { if (e.key === "Escape") cerrar(); };
+  addEventListener("keydown", tecla);
+  raiz.querySelector(".fg-cerrar").addEventListener("click", cerrar);
+  return { cerrar };
+}
 
 // it: la pieza; obj: su objeto 3D en la habitación; desde: su rectángulo en pantalla (para que salga de ahí);
 // D: los datos (items, media, ventas); guardar: si se escribe en la base de datos.
@@ -289,18 +341,7 @@ export function abrirFichaPieza({ it, obj, desde, D, guardar, alCambiar, alCerra
   const pintar = () => {
     const sc = panel.scrollTop;
     cont.innerHTML = panelHTML(it, D, est);
-    const g = cont.querySelector("[data-graf]");
-    if (g) {
-      const md = D.media[it.id] || {}, mensual = md.pc && (md.pc.monthly || []).length;
-      let linea, ventas = [];
-      if (mensual) {
-        const ult = md.pc.monthly.at(-1)[0], desdeF = new Date(new Date(ult + "T12:00:00").setFullYear(new Date(ult + "T12:00:00").getFullYear() - 1)).toISOString().slice(0, 10);
-        linea = md.pc.monthly.filter((p) => p[0] >= desdeF).map((p) => ({ d: p[0], v: p[1] }));
-        ventas = (md.pc.sales || []).filter((s) => s.d >= desdeF);
-      } else linea = hist(it).map((p) => ({ d: p.d, v: p.v }));
-      const tr = tendencia(it, 30);
-      grafica(g, linea, ventas, { mensual: !!mensual, color: mensual ? "#f5c84b" : tr != null && tr < -0.005 ? "#ff8a80" : "#c6f36b" });
-    }
+    pintarGrafica(cont, it, D);
     panel.scrollTop = sc;
   };
   pintar();
