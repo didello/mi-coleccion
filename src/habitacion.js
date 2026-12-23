@@ -59,7 +59,7 @@ function enganchaSelectorLed(cont) {
 }
 
 // --- Cámara: pasear y mirar, con inercia --------------------------------------------------------------------
-let modo = "cargando";          // cargando | dentro (paseando) | volando (hacia un mueble o una pieza) | mueble | pieza
+let modo = "cargando";          // cargando | dentro (paseando) | fuera (la maqueta flotando) | volando (hacia un mueble o una pieza) | mueble | pieza
 const cam = { p: v3(0, 1.6, 0), g: 0, i: 0, vg: 0, vi: 0, v: v3(0, 0, 0) };   // sitio, giro e inclinación, y sus velocidades
 let vuelo = null;               // { p0, p1, g0, g1, i0, i1, t0, dur, fin }
 const estadoCam = () => ({ p: cam.p.clone(), g: cam.g, i: cam.i });
@@ -84,6 +84,7 @@ function deFrente(a, b, dir, ojos = 1.15) {
 }
 // Los sitios de la barra. Los que son un mueble abren su tarjeta; «Habitación» y «Cuadros», solo la vista.
 const VISTAS = {
+  "Fuera": { ver: () => vistaFuera() },
   "Habitación": { ver: () => ({ pos: v3(1.72, 1.72, 1.42), target: v3(-1.0, 0.95, -1.1) }) },
   "Escritorio": { mueble: "escritorio", ver: () => ({ pos: v3(-0.55, 1.42, 0.62), target: v3(-1.95, 0.98, -0.42) }) },
   "Vitrina": { mueble: "vitrina", ver: () => deFrente(v3(-1.15, 0.05, -1.6), v3(-0.25, 1.97, -1.6), v3(0.55, 0, 1), 1.62) },
@@ -97,15 +98,43 @@ const estoyEn = (n) => cam.p.distanceTo(VISTAS[n].ver().pos) < 0.6;
 let tPista = 0;
 function pista(t, ms = 5000) { aviso.textContent = t; aviso.classList.remove("oculto"); clearTimeout(tPista); tPista = setTimeout(() => aviso.classList.add("oculto"), ms); }
 const quitarPista = () => aviso.classList.add("oculto");
+// Desde fuera: el cuarto entero, flotando y girando despacio por el lado abierto (nunca por detrás de las paredes).
+const FUERA = { th: Math.PI / 4, alt: 0.5, vth: 0, valt: 0, dir: 1, pausa: 0 }, TH = [0.14, Math.PI / 2 - 0.14], ALT = [0.12, 1.05];
+const QUIETO = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function vistaFuera() {
+  const vf = THREE.MathUtils.degToRad(camara.fov) / 2, hf = Math.atan(Math.tan(vf) * camara.aspect), d = Math.max(3.5 / Math.sin(vf), 2.95 / Math.sin(hf));
+  const c = v3(0, 1.0 - d * 0.03, 0), k = Math.cos(FUERA.alt);
+  return { pos: v3(Math.sin(FUERA.th) * k, Math.sin(FUERA.alt), Math.cos(FUERA.th) * k).multiplyScalar(d).add(c), target: c };
+}
+function girarFuera(dt, ahora) {
+  const f = FUERA, auto = !QUIETO && !dedos.size && ahora > f.pausa;
+  if (auto) {
+    if (f.th > TH[1] - 0.12) f.dir = -1; else if (f.th < TH[0] + 0.12) f.dir = 1;
+    f.vth += (f.dir * 0.07 - f.vth) * Math.min(1, dt * 1.2);
+  } else { f.vth *= Math.exp(-dt * 5); if (Math.abs(f.vth) < 1e-4) f.vth = 0; }
+  f.valt *= Math.exp(-dt * 5); if (Math.abs(f.valt) < 1e-4) f.valt = 0;
+  f.th = THREE.MathUtils.clamp(f.th + f.vth * dt, ...TH); f.alt = THREE.MathUtils.clamp(f.alt + f.valt * dt, ...ALT);
+  const e = vistaFuera(); cam.p.copy(e.pos); [cam.g, cam.i] = angulos(e.pos, e.target);
+}
+// ¿Echarse atrás desde aquí saca del cuarto? Solo por las dos paredes del lado abierto.
+const atrasSale = () => { const x = cam.p.x + Math.sin(cam.g) * 0.3, z = cam.p.z + Math.cos(cam.g) * 0.3; return x > 1.8 || z > 1.8; };
 async function irVista(n, dur = 1500) {
   if (!DATOS && dur) return;
   await cerrarNiveles();
+  modo = "dentro"; rotulo.hidden = true;
+  if (n === "Fuera") {
+    Object.assign(FUERA, { th: Math.PI / 4, alt: 0.5, vth: 0, valt: 0 });
+    marcarVista(n); quitarPista(); modo = "volando";
+    const e = vistaFuera();
+    return volar(e.pos, e.target, 1900, () => { modo = "fuera"; FUERA.pausa = performance.now() + 600; pista("Arrastra para girarla · toca un mueble para ir a él"); });
+  }
   const v = VISTAS[n], m = v.mueble && MUEBLES.find((x) => x.id === v.mueble);
   quitarPista();
   if (m) return irMueble(m, true, dur, true);
   marcarVista(n);
   const e = v.ver();
-  volar(e.pos, e.target, dur);
+  if (afuera) modo = "volando";                            // entrando desde fuera no se puede cortar a medias
+  volar(e.pos, e.target, dur, () => { modo = "dentro"; });
 }
 
 // Muebles que no se atraviesan andando: [x0, x1, z0, z1]; C, el sitio del cuerpo.
@@ -122,7 +151,8 @@ function moverCamara(dt, ahora) {
     const f = vuelo, t = Math.min(1, (ahora - f.t0) / f.dur), k = t * t * t * (t * (t * 6 - 15) + 10);
     cam.p.lerpVectors(f.p0, f.p1, k); cam.g = f.g0 + (f.g1 - f.g0) * k; cam.i = f.i0 + (f.i1 - f.i0) * k;
     if (t >= 1) { vuelo = null; f.fin && f.fin(); }
-  } else if (modo === "dentro") {
+  } else if (modo === "fuera") girarFuera(dt, ahora);
+  else if (modo === "dentro") {
     const t = (...l) => (l.some((q) => teclas.has(q)) ? 1 : 0);
     const ad = t("KeyW", "ArrowUp") - t("KeyS", "ArrowDown"), la = t("KeyD") - t("KeyA");
     cam.vg += (t("ArrowLeft", "KeyQ") - t("ArrowRight", "KeyE")) * dt * 12;
@@ -140,7 +170,10 @@ function moverCamara(dt, ahora) {
   }
   camara.position.copy(cam.p); camara.rotation.set(cam.i, cam.g, 0, "YXZ");
   camara.updateMatrixWorld();
+  const af = Math.abs(cam.p.x) > 2.02 || Math.abs(cam.p.z) > 2.02;
+  if (af !== afuera) { afuera = af; desdeFuera(af); $("fondo").style.display = af ? "" : "none"; }
 }
+let afuera = false, desdeFuera = () => {};
 salir.addEventListener("click", () => history.back());
 
 // --- Tocar y arrastrar ---------------------------------------------------------------------------------------
@@ -151,7 +184,7 @@ const enOrdenador = () => modo === "pieza" && piezaSel && piezaSel.it.pc;
 const caja3 = (...l) => new THREE.Box3(v3(l[0], l[2], l[4]), v3(l[1], l[3], l[5]));
 const ZONAS = [["Escritorio", caja3(-2, -1.2, 0.02, 1.3, -1.4, 0.4)], ["Escritorio", caja3(-1.2, -0.35, 0.02, 1.45, -0.95, -0.05)],   // la silla, también
   ["Vitrina", caja3(-1.17, -0.23, 0.02, 1.98, -2, -1.56)], ["Cuadros", caja3(0.03, 1.87, 1.1, 2.35, -2.01, -1.88)], ["Juegos", caja3(-2.01, -1.64, 0.02, 1.8, 0.68, 1.77)]];
-const primerSolido = () => (RAIZ ? rayo.intersectObject(RAIZ, true).find((q) => q.object.isMesh) : null);
+const primerSolido = () => (RAIZ ? rayo.intersectObject(RAIZ, true).find((q) => q.object.isMesh && q.object.visible) : null);
 function objetivo(x, y) {
   apuntar(x, y);
   const todas = MUEBLES.flatMap((m) => m.piezas);
@@ -177,6 +210,11 @@ async function tocar(x, y) {
   if (modo === "pieza") {
     if (h && h.p && h.m === actual) return h.p.it === piezaSel.it ? verFicha(piezaSel) : irPiezaVecina(h.p);
     return history.back();                                 // tocar fuera la cierra
+  }
+  if (modo === "fuera") {
+    const n = h ? h.vista || nombreVista(h.m) : "Habitación";
+    if (n) return irVista(n);
+    modo = "dentro"; return irMueble(h.m, true, 1500, true);
   }
   if (!h) return;
   if (h.p && h.m === actual) return irPieza(h.p);
@@ -240,7 +278,7 @@ function soltarMover(vale) {
 }
 
 const dedos = new Map();
-let dedo = null, toque = null, inicio = null, pinza = 0;
+let dedo = null, toque = null, inicio = null, pinza = 0, pinza0 = 0;
 lienzo.addEventListener("pointerdown", (e) => {
   dedos.set(e.pointerId, e);
   lienzo.setPointerCapture(e.pointerId);
@@ -258,11 +296,20 @@ lienzo.addEventListener("pointermove", (e) => {
   if (enOrdenador() && piezaSel.it.pc.arrastre) { piezaSel.it.pc.arrastrar(uvPantalla(e.clientX, e.clientY)); lienzo.style.cursor = "grabbing"; return; }
   if (MOVER) { if (MOVER.activo || Math.hypot(e.clientX - MOVER.x, e.clientY - MOVER.y) > 9) { toque = inicio = null; moverA(e.clientX, e.clientY); } return; }
   if (deslizando(e) || modo === "volando" || !DATOS) return;
-  if (toque) { if (Math.hypot(e.clientX - toque.x, e.clientY - toque.y) < 7) return; toque = null; dedo = { x: e.clientX, y: e.clientY }; aPasear(); lienzo.style.cursor = "grabbing"; }
+  if (toque) { if (Math.hypot(e.clientX - toque.x, e.clientY - toque.y) < 7) return; toque = null; dedo = { x: e.clientX, y: e.clientY }; if (modo !== "fuera") aPasear(); lienzo.style.cursor = "grabbing"; }
   if (dedos.size === 2) {
     const [a, b] = [...dedos.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-    if (pinza) { if (pila.length || vuelo) aPasear(); empuje((d - pinza) * 0.02); }
+    if (!pinza) { pinza = pinza0 = d; return; }
+    if (modo === "fuera") { if (d > pinza0 * 1.15) { pinza = 0; irVista("Habitación"); } return; }
+    if (d < pinza0 * 0.88 && modo === "dentro" && atrasSale()) { pinza = 0; return irVista("Fuera"); }
+    if (pila.length || vuelo) aPasear();
+    empuje((d - pinza) * 0.02);
     pinza = d; return;
+  }
+  if (modo === "fuera") {
+    const k = 22 / innerHeight;
+    FUERA.vth = THREE.MathUtils.clamp(FUERA.vth - (e.clientX - dedo.x) * k, -3, 3); FUERA.valt = THREE.MathUtils.clamp(FUERA.valt + (e.clientY - dedo.y) * k, -3, 3);
+    FUERA.pausa = performance.now() + 4000; dedo = { x: e.clientX, y: e.clientY }; return;
   }
   const k = 15.6 / innerHeight;
   cam.vg += (e.clientX - dedo.x) * k; cam.vi += (e.clientY - dedo.y) * k;
@@ -291,6 +338,8 @@ lienzo.addEventListener("wheel", (e) => {
   e.preventDefault();
   if (!DATOS || modo === "volando") return;
   if (modo === "pieza") { if (e.deltaY > 0 && !piezaSel.it.pc && !fichaAbierta()) history.back(); return; }
+  if (modo === "fuera") { if (e.deltaY < 0) irVista("Habitación"); return; }
+  if (e.deltaY > 0 && modo === "dentro" && !vuelo && atrasSale()) return irVista("Fuera");
   aPasear(); empuje(-Math.sign(e.deltaY) * 0.55);
 }, { passive: false });
 // El nombre de lo que hay bajo el ratón.
@@ -913,7 +962,7 @@ async function remontar() {
 const CAMPOS = ["items", "ventas", "objetivos", "media", "resumen", "ajustes"];
 const huella = (D) => JSON.stringify(CAMPOS.map((k) => D[k] ?? null));
 let releyendo = false, ultimaLectura = Date.now(), pendiente = null;
-const libre = () => !fichaAbierta() && !formAbierto() && !MOVER && !guardandoHueco && (["dentro", "mueble"].includes(modo) || (modo === "pieza" && piezaSel && piezaSel.it.pc));
+const libre = () => !fichaAbierta() && !formAbierto() && !MOVER && !guardandoHueco && (["dentro", "fuera", "mueble"].includes(modo) || (modo === "pieza" && piezaSel && piezaSel.it.pc));
 async function releerColeccion(forzar = false) {
   if (releyendo || !DATOS || DATOS.origen !== "sesion" || (import.meta.env.DEV && window.__labSinGuardar)) return;
   if (!forzar && Date.now() - ultimaLectura < 15000) return;
@@ -1331,13 +1380,14 @@ addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (fichaAbierta()) { history.back(); return; }
   if (formAbierto()) { cerrarNuevoObjetivo(); cerrarNuevaPieza(); return; }
-  if (pila.length) history.back(); else if (DATOS && modo === "dentro") irVista("Habitación");
+  if (pila.length) history.back(); else if (DATOS && (modo === "dentro" || modo === "fuera")) irVista("Habitación");
 });
 
 // --- Carga ---------------------------------------------------------------------------------------------
 { const h = VISTAS["Habitación"].ver(); volar(h.pos, h.target, 0); }
 const estado = $("estado");
-montarCuarto(renderer, { ligero: LIGERO, progreso: (f) => { $("pct").textContent = Math.min(99, Math.round(f * 100)) + " %"; } }).then(({ grupo, raiz }) => {
+montarCuarto(renderer, { ligero: LIGERO, progreso: (f) => { $("pct").textContent = Math.min(99, Math.round(f * 100)) + " %"; } }).then(({ grupo, raiz, desdeFuera: df }) => {
+  desdeFuera = df;
   escena.add(grupo);
   RAIZ = raiz;
   ponerLed("#" + LED.color.getHexString(), false);
@@ -1375,7 +1425,7 @@ registerSW({
 });
 
 // Para depurar desde la consola (solo en desarrollo).
-if (import.meta.env.DEV) window.__lab = { escena, camara, renderer, cam, irVista, objetivo, tocar, ponerLed, get muebles() { return MUEBLES; }, get actual() { return actual; }, get pila() { return pila; }, irMueble, irPieza, releerColeccion, foto3d, get datos() { return DATOS; }, repintarPantallas, ponerPieza, abrirNuevaPieza, verFicha, fichaDe, avisoEbay, get piezaSel() { return piezaSel; }, get modo() { return modo; } };
+if (import.meta.env.DEV) window.__lab = { FUERA, escena, camara, renderer, cam, irVista, objetivo, tocar, ponerLed, get muebles() { return MUEBLES; }, get actual() { return actual; }, get pila() { return pila; }, irMueble, irPieza, releerColeccion, foto3d, get datos() { return DATOS; }, repintarPantallas, ponerPieza, abrirNuevaPieza, verFicha, fichaDe, avisoEbay, get piezaSel() { return piezaSel; }, get modo() { return modo; } };
 
 // --- Bucle ---------------------------------------------------------------------------------------------
 let antes = performance.now();
@@ -1406,7 +1456,7 @@ function hayQueDibujar(ahora) {
 // para un momento, un fotograma nítido (hasta 1,5×).
 const NITIDA = Math.min(devicePixelRatio, 1.5), MOVIENDO = Math.min(devicePixelRatio, 1);
 function resolucion(ahora) {
-  const r = vuelo || ahora - camQuieta < 180 ? MOVIENDO : NITIDA;
+  const r = modo === "fuera" && !dedos.size ? Math.min(NITIDA, 1.25) : vuelo || ahora - camQuieta < 180 ? MOVIENDO : NITIDA;
   if (renderer.getPixelRatio() !== r) renderer.setPixelRatio(r);
 }
 for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "resize"]) addEventListener(ev, () => { despierto = performance.now() + 900; }, { capture: true, passive: true });

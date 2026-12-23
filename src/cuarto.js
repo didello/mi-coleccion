@@ -115,7 +115,36 @@ export async function montarCuarto(renderer, { ligero = false, progreso = () => 
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55, toneMapped: false }));
     s.position.set(px, py, pz); s.scale.setScalar(t); grupo.add(s);
   }
-  return { grupo, raiz: g.scene };
+  const maqueta = await exterior();
+  grupo.add(maqueta);
+  const techo = mallas.filter((o) => o.material.name.startsWith("Techo"));
+  // Las dos paredes del lado abierto van en la misma malla que la de la ventana: fuera se dibuja sin sus triángulos.
+  const yeso = mallas.filter((o) => /^Casa/.test(o.name) && o.material.name.startsWith("YesoN")).map((o) => {
+    const p = o.geometry.attributes.position, i = o.geometry.index, l = [];
+    for (let k = 0; k < i.count; k += 3) { const t = [i.getX(k), i.getX(k + 1), i.getX(k + 2)]; if (!t.every((v) => p.getX(v) > 1.99) && !t.every((v) => p.getZ(v) > 1.99)) l.push(...t); }
+    return [o.geometry, i, new THREE.BufferAttribute(new Uint32Array(l), 1)];
+  });
+  // Desde fuera se quitan el techo, esas paredes y la foto de la ventana (detrás está el fondo de la página).
+  const desdeFuera = (si) => { vista.visible = !si; maqueta.visible = si; for (const o of techo) o.visible = !si; for (const [g3, todo, abierto] of yeso) g3.setIndex(si ? abierto : todo); };
+  desdeFuera(false);
+  return { grupo, raiz: g.scene, desdeFuera };
+}
+// Lo que solo se ve desde fuera: el canto de la pared de la ventana y el rótulo en el borde del suelo.
+async function exterior() {
+  const g = new THREE.Group(), yeso = new THREE.MeshBasicMaterial({ color: 0xb98d68, toneMapped: false });
+  const placa = (w, h, m, x, y, z, rx, ry) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.rotation.set(rx, ry, 0); g.add(p); };
+  placa(0.2, 4.2, yeso, -2.1, 2.7, -0.1, -Math.PI / 2, 0);
+  placa(0.2, 2.7, yeso, -2.1, 1.35, 2, 0, 0);
+  try { await document.fonts.load("700 90px Figtree"); } catch {}
+  const c = document.createElement("canvas"); c.width = 1536; c.height = 128;
+  const x = c.getContext("2d");
+  x.font = "700 90px Figtree, system-ui, sans-serif"; x.letterSpacing = "26px"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = "#ffe2bd";
+  x.fillText("DIEGO’S LAB", c.width / 2 + 13, 68);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const m = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false });
+  placa(1.8, 0.15, m, -0.1, -0.1, 2.006, 0, 0);
+  placa(1.8, 0.15, m, 2.006, -0.1, -0.1, 0, Math.PI / 2);
+  return g;
 }
 // Lo que se ve por la ventana: la foto de la bahía de Miami (del usuario), al atardecer. El teñido se hace a mano
 // (sin ctx.filter, que Safari no tiene).

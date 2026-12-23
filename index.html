@@ -227,7 +227,7 @@
     #rotulo[hidden] { display: none; }
     body > canvas { cursor: grab; }
     #abj:not(.en-pila) { bottom: calc(78px + env(safe-area-inset-bottom)); }
-    @media (max-width: 700px) { #vistas { gap: 0; } #vistas button { font-size: 13px; padding: 11px 9px; } .aviso { font-size: 13px; padding: 8px 14px; max-width: calc(100vw - 32px); box-sizing: border-box; white-space: normal; text-align: center; width: max-content; } }
+    @media (max-width: 700px) { #vistas { gap: 0; } #vistas button { font-size: clamp(11.5px, 3.3vw, 13px); padding: 12px 1.4vw; } .aviso { font-size: 13px; padding: 8px 14px; max-width: calc(100vw - 32px); box-sizing: border-box; white-space: normal; text-align: center; width: max-content; } }
     /* En un montón de cajas, ↑ y ↓ van junto a la flecha de la derecha (abajo chocaban con «Ver ficha»). */
     #arr.en-pila, #abj.en-pila { left: auto; right: 10px; transform: none; }
     #arr.en-pila { top: calc(50% - 23px - 56px); } #abj.en-pila { top: calc(50% - 23px + 56px); bottom: auto; }
@@ -334,7 +334,8 @@
     #avisoEbay .ae-lista button:hover { background: rgba(255,255,255,.12); }
     #avisoEbay small { font-size: 11.5px; color: #9fb0cf; }
     body.con-ficha #avisoEbay { display: none; }
-    @media (max-width: 760px) { #avisoEbay { top: auto; bottom: calc(76px + env(safe-area-inset-bottom)); left: 10px; right: 10px; transform: none; max-width: none; } .aviso:not(.oculto) ~ #avisoEbay, body.en-pieza #avisoEbay { display: none; } }
+    @media (max-width: 760px) { #avisoEbay { top: auto; bottom: calc(76px + env(safe-area-inset-bottom)); left: 10px; right: 10px; transform: none; max-width: none; } body:has(#aviso:not(.oculto)) #avisoEbay, body.en-pieza #avisoEbay { display: none; } #avisoEbay { animation: aparece .3s .45s both; } }
+    @keyframes aparece { from { opacity: 0; } }
     /* Buscador de la pestaña Colección del monitor: barra abajo, en el centro. */
     #buscador { left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(460px, calc(100% - 28px)); box-sizing: border-box;
       display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-color: rgba(155,227,122,.45); }
