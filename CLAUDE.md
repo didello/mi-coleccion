@@ -28,3 +28,9 @@ Este repositorio es público: aquí no van precios, listas de piezas ni claves.
 - Si no hay WebGL (por ejemplo, el navegador en la nube que usa Claude), carga `src/sinwebgl.js`: el mismo acceso a la cuenta (`acceso.js`) y, al entrar, una lista sencilla de las piezas (nombre, set, nota, código, valor y fuente) con buscador.
 - Desde cada fila se puede poner el «Valor manual» y marcar «Usar ventas de eBay». Guarda el mismo cambio que la ficha de la habitación (`doc_merge` con `value`, `source`, `sourceName`, `valueDate` e `history`).
 - Así Claude puede entrar en la app y poner los precios mensuales de eBay sin WebGL. Nada se guarda si no se pulsa «Guardar», y Claude solo lo hace con el sí de Diego.
+
+## La habitación (diseño y navegación)
+
+- `src/habitacion.js` es la navegación y las tarjetas (se pasea por dentro: arrastrar mira, W A S D anda, tocar un mueble o una pieza lleva hasta ella, y la barra de abajo salta entre sitios). `src/cuarto.js` monta el cuarto: materiales, luz precalculada, reflejos y color de las tiras LED.
+- Los archivos del cuarto están en `public/habitacion/cuarto/` (los `-m` son los ligeros del móvil). Salen de `blender/prueba-rincon/`: `texturas.py` (materiales) y `modelo.py` (modelo y luz; con `LED=1`, solo la luz de las tiras), los dos con la imagen de Docker `mi-coleccion-blender`, y después `web.mjs`, que los convierte. Lo intermedio (`prueba/` y las texturas) pesa mucho y no se sube.
+- Para probar sin tocar los datos reales, en desarrollo: `window.__labSinGuardar = true` en la consola antes de nada.

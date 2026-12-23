@@ -67,7 +67,7 @@ const platOf = (it) => {
   return x === "PSX" || x === "PSONE" ? "PS1" : x === "PSVITA" ? "VITA" : x;
 };
 const RACK_GROUPS = [["PS5"], ["PS4"], ["PS3"], ["PS2"], ["PSP", "VITA"], ["PS1"]];
-const MODELS_V = "16";
+const MODELS_V = "17";
 const modelo = (f) => `${import.meta.env.BASE_URL}modelos/${f}?v=${MODELS_V}`;
 const MODELS3D = [
   { re: /juke[\s-]*box|game music collection/i, src: "gameboy-jukebox.glb" },
@@ -536,6 +536,21 @@ export function cambioDeHueco(clave, s) {
   for (const p of VIT.productos.values()) for (const it of p.items) { const h = nuevo.get(p.clave); if (it.slot !== h) cambios.push({ it, slot: h }); }
   return cambios;
 }
+// Lo mismo en el expositor de juegos (mira a +x: los huecos van de +z, a la izquierda, a −z).
+export function huecoJuegoEn(p) {
+  if (!EXP) return null;
+  const i = EXP.niveles.findIndex((n) => n.min.y <= p.y + 0.02), n = EXP.niveles[i];
+  if (!n || p.z < n.min.z - 0.05 || p.z > n.max.z + 0.05) return null;
+  const w = (n.max.z - n.min.z) / EXP.COLS, c = Math.min(EXP.COLS - 1, Math.max(0, Math.floor((n.max.z - p.z) / w)));
+  return { s: i * EXP.COLS + c, caja: new THREE.Box3(new THREE.Vector3(n.min.x, n.min.y, n.max.z - (c + 1) * w), new THREE.Vector3(n.max.x, n.max.y, n.max.z - c * w)) };
+}
+export function cambioDeJuego(id, s) {
+  if (!EXP || !EXP.pos.has(id) || EXP.pos.get(id) === s) return [];
+  const nuevo = new Map(EXP.pos), desde = nuevo.get(id);
+  for (const [otro, h] of nuevo) if (h === s) nuevo.set(otro, desde);
+  nuevo.set(id, s);
+  return EXP.juegos.filter((it) => it.slot !== nuevo.get(it.id)).map((it) => ({ it, slot: nuevo.get(it.id) }));
+}
 // Guarda los huecos (como la app al arrastrar en su vitrina: src/main.js, moveSlot) y los pone ya en memoria.
 export async function guardarHuecos(cambios, guardar = true) {
   for (const c of cambios) c.it.slot = c.slot;
@@ -596,12 +611,15 @@ async function juego(it, D) {
   return g;
 }
 
+let EXP = null;   // el último expositor montado: baldas y hueco de cada juego
 async function expositor(grupo, raiz, juegos, D) {
+  EXP = null;
   const niveles = [0, 1, 2, 3, 4].map((k) => ancla(raiz, "PlayStation_" + k)).filter(Boolean);
   if (!niveles.length || !juegos.length) return;
   const COLS = 4, gi = (it) => RACK_GROUPS.findIndex((ps) => ps.includes(platOf(it) || "PS1"));
   const orden = [...juegos].sort((a, b) => gi(a) - gi(b));
   const pos = slotLayout(orden);
+  EXP = { juegos: orden, pos, COLS, niveles: [...niveles].reverse() };   // de arriba abajo
   await Promise.all(orden.map(async (it) => {
     const s = pos.get(it.id), balda = Math.floor(s / COLS), col = s % COLS;
     const nivel = niveles[niveles.length - 1 - balda];
@@ -619,6 +637,7 @@ async function expositor(grupo, raiz, juegos, D) {
       envuelto.scale.setScalar(s1);
       const zc = nivel.max.z - col * hueco - hueco / 2 + ((q - 1) * t.z * s1) / 2 - k * t.z * s1; // de izquierda (+z) a derecha (-z) mirando el mueble
       apoyar(envuelto, (nivel.min.x + nivel.max.x) / 2 + 0.02, nivel.min.y, zc);
+      envuelto.userData.hueco = s; envuelto.userData.clave = it.id;
       grupo.add(envuelto);
       registrar(it, envuelto, "expositor");
     }

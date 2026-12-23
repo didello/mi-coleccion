@@ -105,7 +105,7 @@
     .modal label.chk { display: flex; align-items: center; gap: 8px; color: #EEF1F7; }
     .modal label.chk input { width: 18px; height: 18px; accent-color: #9be37a; }
     .modal [hidden] { display: none !important; }
-    /* Acceso: tarjeta estrecha sobre la habitación, que sigue girando detrás (fondo casi sin oscurecer). */
+    /* Acceso: tarjeta estrecha sobre la habitación (fondo casi sin oscurecer). */
     .acceso { background: linear-gradient(rgba(3,6,12,.15), rgba(3,6,12,.45)); align-items: end; padding-bottom: calc(10vh + env(safe-area-inset-bottom)); }
     @media (min-width: 1000px) { .acceso { align-items: center; justify-items: end; padding: 16px 7vw 16px 16px; } }
     .acceso form { width: min(380px, 100%); grid-template-columns: 1fr; background: rgba(13,17,38,.88); }
@@ -210,6 +210,24 @@
       #ant { left: 6px; } #sig { right: 6px; }
       #arr { top: calc(60px + env(safe-area-inset-top)); }   /* arriba del todo chocaba con «Volver» */
     }
+    /* Barra de sitios (abajo), rótulo de lo que hay bajo el ratón y avisos cortos encima de la barra. */
+    #vistas { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2; display: flex; gap: 4px; padding: 5px;
+      box-sizing: border-box; max-width: calc(100vw - 20px); overflow-x: auto; scrollbar-width: none; border-radius: 999px; background: rgba(24, 17, 14, .74); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); transition: opacity .3s; }
+    #vistas button { font: inherit; font-size: 15px; font-weight: 500; color: #d9cbbb; background: none; border: 0; border-radius: 999px; padding: 9px 16px; cursor: pointer; white-space: nowrap; }
+    #vistas button:hover { color: #fff; }
+    #vistas button.act { background: #f3e4cf; color: #2a1b12; font-weight: 600; }
+    #vistas button:focus-visible { outline: 2px solid #ffc98a; outline-offset: -2px; }
+    #vistas.oculto, body.en-pieza #vistas { opacity: 0; visibility: hidden; pointer-events: none; }
+    #salir.oculto { visibility: hidden; pointer-events: none; }
+    .etiqueta-lab #estado { display: inline-block; padding: 3px 10px; border-radius: 999px; background: rgba(24, 17, 14, .62); color: #f3e4cf; }
+    #exportar, #salirCuenta { background: rgba(24, 17, 14, .72) !important; color: #f3e4cf !important; }
+    .etiqueta-lab #estado:empty { display: none; }
+    .aviso { bottom: calc(80px + env(safe-area-inset-bottom)); font-size: 14px; }
+    #rotulo { position: fixed; left: 0; top: 0; z-index: 3; max-width: 280px; padding: 6px 12px; border-radius: 10px; background: rgba(24, 17, 14, .88); color: #ffe7c7; font-size: 14px; pointer-events: none; }
+    #rotulo[hidden] { display: none; }
+    body > canvas { cursor: grab; }
+    #abj:not(.en-pila) { bottom: calc(78px + env(safe-area-inset-bottom)); }
+    @media (max-width: 700px) { #vistas { gap: 0; } #vistas button { font-size: 13px; padding: 11px 9px; } .aviso { font-size: 13px; padding: 8px 14px; max-width: calc(100vw - 32px); box-sizing: border-box; white-space: normal; text-align: center; width: max-content; } }
     /* En un montón de cajas, ↑ y ↓ van junto a la flecha de la derecha (abajo chocaban con «Ver ficha»). */
     #arr.en-pila, #abj.en-pila { left: auto; right: 10px; transform: none; }
     #arr.en-pila { top: calc(50% - 23px - 56px); } #abj.en-pila { top: calc(50% - 23px + 56px); bottom: auto; }
@@ -219,7 +237,7 @@
     body.con-ficha > canvas { filter: blur(7px) brightness(.5) saturate(.9); transition: filter .35s; }
     body > canvas { transition: filter .35s; }
     body.con-ficha #movilPc { filter: blur(7px) brightness(.4); pointer-events: none; }
-    body.con-ficha .panel, body.con-ficha #salir, body.con-ficha #etiquetas, body.con-ficha .etiqueta-lab, body.con-ficha .aviso, body.con-ficha .flecha { opacity: 0 !important; pointer-events: none !important; }
+    body.con-ficha .panel, body.con-ficha #salir, body.con-ficha #etiquetas, body.con-ficha .etiqueta-lab, body.con-ficha .aviso, body.con-ficha #vistas, body.con-ficha .flecha { opacity: 0 !important; pointer-events: none !important; }
     #fichaG { position: fixed; inset: 0; z-index: 5; }
     #fichaG .fg-visor { position: absolute; left: 0; top: 0; bottom: 0; right: min(440px, 42vw); opacity: 0; transition: opacity .3s; }
     #fichaG .fg-visor canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: auto; cursor: grab; touch-action: none; }
@@ -316,7 +334,7 @@
     #avisoEbay .ae-lista button:hover { background: rgba(255,255,255,.12); }
     #avisoEbay small { font-size: 11.5px; color: #9fb0cf; }
     body.con-ficha #avisoEbay { display: none; }
-    @media (max-width: 760px) { #avisoEbay { top: auto; bottom: calc(76px + env(safe-area-inset-bottom)); left: 10px; right: 10px; transform: none; max-width: none; } }
+    @media (max-width: 760px) { #avisoEbay { top: auto; bottom: calc(76px + env(safe-area-inset-bottom)); left: 10px; right: 10px; transform: none; max-width: none; } .aviso:not(.oculto) ~ #avisoEbay, body.en-pieza #avisoEbay { display: none; } }
     /* Buscador de la pestaña Colección del monitor: barra abajo, en el centro. */
     #buscador { left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(460px, calc(100% - 28px)); box-sizing: border-box;
       display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-color: rgba(155,227,122,.45); }
@@ -377,7 +395,7 @@
 <body>
   <div id="fondo"><div class="f-foto"></div><div class="f-foto-capa"></div><div class="f-sol"></div></div>
   <div id="carga">Cargando la habitación… <span id="pct"></span></div>
-  <button id="salir" class="oculto" type="button">← Alejar</button>
+  <button id="salir" class="oculto" type="button">← Volver a la habitación</button>
   <div class="etiqueta-lab"><span id="estado"></span><br><button id="exportar" type="button" hidden title="Descarga tu colección, el historial de precios y las ventas en un CSV">Exportar CSV</button> <button id="salirCuenta" type="button" hidden>Salir de la cuenta</button></div>
   <div id="avisoEbay" class="panel" role="status" hidden></div>
   <form id="ajustePull" class="panel oculto" novalidate><label>Cartas de sobre: coste al <input type="number" min="0" max="100" step="5" inputmode="numeric" aria-label="Porcentaje del precio raw"> % del precio raw</label>
@@ -444,7 +462,9 @@
   <button id="sig" class="flecha oculto" type="button" aria-label="Siguiente">›</button>
   <button id="arr" class="flecha oculto" type="button" aria-label="Cuadro de arriba">˄</button>
   <button id="abj" class="flecha oculto" type="button" aria-label="Cuadro de abajo">˅</button>
-  <div id="aviso" class="aviso oculto">Gírala arrastrando · tócala para entrar</div>
+  <nav id="vistas" class="oculto" aria-label="Sitios de la habitación"></nav>
+  <div id="aviso" class="aviso oculto" role="status"></div>
+  <div id="rotulo" aria-hidden="true" hidden></div>
   <script type="module" src="/src/inicio.js"></script>
 </body>
 </html>

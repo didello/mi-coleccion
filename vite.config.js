@@ -40,7 +40,7 @@ export default defineConfig({
           {
             urlPattern: ({ url }) => url.pathname.includes("/habitacion/") || url.pathname.includes("/modelos/"),
             handler: "CacheFirst",
-            options: { cacheName: "habitacion", expiration: { maxEntries: 60 } },
+            options: { cacheName: "habitacion", expiration: { maxEntries: 120 } },
           },
           {
             // Imágenes del catálogo (álbum Topps, imágenes oficiales): cambian poco.

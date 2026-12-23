@@ -1,124 +1,49 @@
 // Mi Colección: la habitación 3D. Es la web entera (index.html): la colección vive en sus muebles y los dos
 // monitores del escritorio hacen de ordenador (Resumen, Colección, Evolución, Ventas y Objetivos).
-// De lejos se ve como un bloque que da vueltas completas despacio; la pared que queda entre la cámara y la
-// habitación se vuelve de cristal para que siempre se vea lo de dentro. Al tocarlo, la cámara entra por
-// el lado más cercano y dentro se puede girar de esquina a esquina (~90°) y acercar. La habitación (blender/habitacion/modelo.py) trae la luz
-// horneada en un material sin iluminación, así que aquí no hay luces: solo una textura.
+// Se pasea por dentro: arrastrar mira alrededor, W A S D (o pellizcar, o la rueda) anda, y tocar un mueble o una
+// pieza lleva hasta ella; la barra de abajo salta de un sitio a otro. La luz y los materiales, en src/cuarto.js.
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { abrirMovil, cerrarMovil, repintarMovil, movilAbierto, esMovil } from "./pantallas-movil.js";
-import { leerColeccion, montarColeccion, cajaVacio, miniatura, guardarObjetivo, guardarPieza, destino, gemela, huecoEn, cambioDeHueco, guardarHuecos, cambiarPieza, guardarMeta, quitarDoc, ponerDoc } from "./coleccion.js";
+import { leerColeccion, montarColeccion, cajaVacio, miniatura, guardarObjetivo, guardarPieza, destino, gemela, huecoEn, huecoJuegoEn, cambioDeHueco, cambioDeJuego, guardarHuecos, cambiarPieza, guardarMeta, quitarDoc, ponerDoc } from "./coleccion.js";
+import { montarCuarto, vestirPiezas, tonoPiezas, finas, ledCuarto } from "./cuarto.js";
 import { montarPantallas, repintarPantallas, ebayUrl, refUrl } from "./pantallas.js";
 import { excelTabla } from "./excel.js";
 import { iniciarAcceso } from "./acceso.js";
 import { registerSW } from "virtual:pwa-register";
 import { abrirFichaPieza, fichaAbierta, cerrarFicha } from "./ficha.js";
 
-const MODELO = import.meta.env.BASE_URL + "habitacion/habitacion.glb";
-const CENTRO = new THREE.Vector3(0, 0.95, 0);
-const RADIO = 3.0;                       // radio aproximado de la habitación (m)
-const AZ_MIN = 0.06, AZ_MAX = Math.PI / 2 - 0.06;   // de la pared de ladrillo a la de la ventana
-const POLAR_LEJOS = 0.98, POLAR_CERCA = 1.0;
-
-// En el móvil (pantalla táctil o estrecha) se dibuja más ligero: menos resolución, sin las luces puntuales de la
-// vitrina (apenas se notan) y solo cuando algo cambia. En el ordenador, todo igual que siempre.
+// En el móvil (pantalla táctil o estrecha) se dibuja más ligero: menos resolución y texturas a la mitad.
 const LIGERO = matchMedia("(pointer: coarse)").matches || matchMedia("(max-width: 700px)").matches;
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, LIGERO ? 1.5 : 2));
-renderer.setSize(innerWidth, innerHeight);
-// La habitación ya trae su tono horneado (sus materiales no pasan por el tone mapping); las piezas, sí.
-renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.6;
 document.body.appendChild(renderer.domElement);
+const lienzo = renderer.domElement;
 
 const escena = new THREE.Scene();
-const camara = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 200);
-const controles = new OrbitControls(camara, renderer.domElement);
-controles.enabled = false;
-controles.enablePan = false;
-controles.enableDamping = true;
-controles.dampingFactor = 0.08;
-controles.rotateSpeed = 0.6;
-controles.minAzimuthAngle = AZ_MIN;
-controles.maxAzimuthAngle = AZ_MAX;
-controles.minPolarAngle = 0.55;
-controles.maxPolarAngle = 1.32;
-controles.target.copy(CENTRO);
-
+const camara = new THREE.PerspectiveCamera(60, 1, 0.03, 80);
+const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const $ = (id) => document.getElementById(id);
-const aviso = $("aviso"), salir = $("salir"), carga = $("carga");
-
-// Distancia para que una esfera de radio r ocupe la fracción f de la pantalla (lo más estrecho manda).
-function distanciaPara(r, f) {
-  const vfov = THREE.MathUtils.degToRad(camara.fov);
-  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camara.aspect);
-  return r / Math.sin(Math.min(vfov, hfov) / 2) / f;
+const aviso = $("aviso"), salir = $("salir"), carga = $("carga"), barra = $("vistas"), rotulo = $("rotulo");
+function medida() {
+  camara.aspect = innerWidth / innerHeight;
+  camara.fov = camara.aspect < 1 ? 72 : 60;
+  camara.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
 }
-// En vertical (móvil) manda el ancho y la habitación se quedaba pequeña: ocupa más.
-const lejos = () => distanciaPara(RADIO, camara.aspect < 1 ? 0.64 : 0.42);
-const cerca = () => distanciaPara(RADIO, 0.95);
-controles.minDistance = distanciaPara(RADIO, 2.6);
+medida();
 
-// --- Cámara en coordenadas esféricas alrededor del centro ------------------------------------------
-const esf = new THREE.Spherical(lejos(), POLAR_LEJOS, Math.PI / 4);
-function colocar() {
-  camara.position.setFromSpherical(esf).add(CENTRO);
-  camara.lookAt(CENTRO);
-}
-
-// Paredes que se vuelven de cristal: normal hacia dentro de la habitación (coordenadas de three).
-const PAREDES = [
-  { prefijo: "ParedLadrillo", normal: new THREE.Vector3(0, 0, 1), mallas: [], canto: null },
-  { prefijo: "ParedVentana", normal: new THREE.Vector3(1, 0, 0), mallas: [], canto: null },
-];
-const OPACIDAD_CRISTAL = 0.1;
-const _dir = new THREE.Vector3();
-// La silla está delante de la vitrina y del escritorio: mientras se miran, se vuelve translúcida.
-let silla = null;
-function actualizarSilla(dt) {
-  if (!silla) return;
-  const obj = (modo === "mueble" || modo === "pieza" || modo === "volando") && actual && actual.id === "escritorio" ? 0 : actual && actual.id === "vitrina" ? 0.12 : 1;
-  const m = silla.material;
-  m.opacity += (obj - m.opacity) * (1 - Math.exp(-dt * 8));
-  const tr = m.opacity < 0.995;
-  if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
-  m.depthWrite = !tr;
-  silla.visible = m.opacity > 0.02;
-}
-// Tiras LED de la vitrina: su luz viene horneada aparte, en blanco (habitacion-vitrina-led.png, misma UV que
-// el mapa de la vitrina), y aquí se suma teñida del color elegido: vitrina = base + led × color. A las piezas
-// (que sí se iluminan) les llega con una luz puntual por balda del mismo color. El color se guarda en el navegador.
+// Tiras LED de la vitrina: el color se elige en su tarjeta y se guarda en el navegador (src/cuarto.js lo aplica).
 const LED_COLORES = [
   ["Cálida", "#ffc98a"], ["Blanca", "#ffffff"], ["Rosa", "#ff5fa8"], ["Morada", "#9a6bff"],
   ["Azul", "#4fa3ff"], ["Cian", "#3ff0e0"], ["Verde", "#57e37a"], ["Roja", "#ff4848"], ["Apagadas", "#000000"],
 ];
-const LED = { color: new THREE.Color(localStorage.getItem("hab-led") || LED_COLORES[0][1]), uniforms: null, luces: [] };
-// Una luz por balda (Blender: vitrina de x -1.15 a -0.25, frente en y = 1.58; baldas en z). Coordenadas de three.
-for (const [z0, z1] of [[0.1, 0.52], [0.532, 0.98], [0.992, 1.44], [1.452, 1.91]]) {
-  const l = new THREE.PointLight(0xffffff, 0, 0.9, 2);
-  l.position.set(-0.7, z1 - 0.06, -1.62);
-  LED.luces.push(l);
-}
+const LED = { color: new THREE.Color(localStorage.getItem("hab-led") || LED_COLORES[0][1]) };
 function ponerLed(hex, guardar = true) {
   LED.color.set(hex);
   if (guardar) localStorage.setItem("hab-led", "#" + LED.color.getHexString());
-  if (LED.uniforms) LED.uniforms.ledColor.value.copy(LED.color);
-  for (const l of LED.luces) { l.color.copy(LED.color); l.intensity = hex === "#000000" ? 0 : 0.06; l.visible = !LIGERO && hex !== "#000000"; }
-}
-function prepararVitrina(malla) {
-  const t = new THREE.TextureLoader().load(import.meta.env.BASE_URL + "habitacion/habitacion-vitrina-led.png");
-  t.flipY = false;
-  t.colorSpace = THREE.SRGBColorSpace;
-  const m = malla.material;
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.ledMap = { value: t };
-    sh.uniforms.ledColor = { value: LED.color.clone() };
-    LED.uniforms = sh.uniforms;
-    sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D ledMap;\nuniform vec3 ledColor;")
-      .replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb += texture2D(ledMap, vMapUv).rgb * ledColor;");
-  };
-  m.needsUpdate = true;
+  ledCuarto(hex);
 }
 function selectorLed() {
   const actualHex = "#" + LED.color.getHexString();
@@ -133,237 +58,254 @@ function enganchaSelectorLed(cont) {
   inp.addEventListener("input", () => { ponerLed(inp.value); marcar(inp.value); });
 }
 
-// «Diego’s Lab» serigrafiado por fuera de cada pared de cristal: solo se ve cuando la pared se vuelve
-// transparente (al mirar la habitación por ese lado), como un rótulo esmerilado en el vidrio.
-async function serigrafia(p, caja) {
-  try { await document.fonts.load("700 160px Figtree"); await document.fonts.load("400 60px Figtree"); } catch {}
-  const W = 2048, H = 640, c = document.createElement("canvas");
-  c.width = W; c.height = H;
-  const g = c.getContext("2d");
-  g.fillStyle = "#fff"; g.strokeStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
-  // Halo oscuro muy suave detrás de las letras: así el rótulo se lee también sobre el interior claro.
-  g.shadowColor = "rgba(10,8,30,.55)"; g.shadowBlur = 26;
-  // Rótulo: nombre grande y espaciado, filetes a los lados y una línea pequeña debajo.
-  g.font = "700 200px Figtree, system-ui, sans-serif";
-  g.letterSpacing = "38px";
-  const texto = "DIEGO’S LAB";
-  g.fillText(texto, W / 2 + 19, H * 0.42);
-  const ancho = g.measureText(texto).width;
-  g.lineWidth = 5;
-  for (const lado of [-1, 1]) { g.beginPath(); g.moveTo(W / 2 + lado * (ancho / 2 + 50), H * 0.42); g.lineTo(W / 2 + lado * (ancho / 2 + 200), H * 0.42); g.stroke(); }
-  g.font = "500 64px Figtree, system-ui, sans-serif";
-  g.letterSpacing = "26px";
-  g.fillText("COLLECTION · MIAMI", W / 2 + 13, H * 0.74);
-  g.lineWidth = 3; g.beginPath(); g.moveTo(W * 0.3, H * 0.6); g.lineTo(W * 0.7, H * 0.6); g.stroke();
-  // Grano de esmerilado: el blanco no es liso, como el vidrio al chorro de arena.
-  const img = g.getImageData(0, 0, W, H), d = img.data;
-  for (let i = 3; i < d.length; i += 4) if (d[i]) d[i] = d[i] * (0.72 + Math.random() * 0.28);
-  g.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  // Sobre la cara exterior de la pared (la normal de PAREDES apunta hacia dentro), mirando hacia fuera.
-  const t = caja.getSize(new THREE.Vector3()), cen = caja.getCenter(new THREE.Vector3());
-  const largo = Math.abs(p.normal.x) > 0.5 ? t.z : t.x, grosor = Math.abs(p.normal.x) > 0.5 ? t.x : t.z;
-  const w = largo * 0.78, h = (w * H) / W;
-  const placa = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
-  placa.position.copy(cen).addScaledVector(p.normal, -(grosor / 2 + 0.004));
-  placa.position.y = caja.min.y + t.y * 0.6;
-  placa.rotation.y = Math.atan2(-p.normal.x, -p.normal.z);
-  placa.renderOrder = 2;
-  placa.visible = false;
-  escena.add(placa);
-  p.rotulo = placa;
+// --- Cámara: pasear y mirar, con inercia --------------------------------------------------------------------
+let modo = "cargando";          // cargando | dentro (paseando) | volando (hacia un mueble o una pieza) | mueble | pieza
+const cam = { p: v3(0, 1.6, 0), g: 0, i: 0, vg: 0, vi: 0, v: v3(0, 0, 0) };   // sitio, giro e inclinación, y sus velocidades
+let vuelo = null;               // { p0, p1, g0, g1, i0, i1, t0, dur, fin }
+const estadoCam = () => ({ p: cam.p.clone(), g: cam.g, i: cam.i });
+const angulos = (a, b) => { const d = b.clone().sub(a).normalize(); return [Math.atan2(-d.x, -d.z), Math.asin(d.y)]; };
+function volarA({ p, g, i }, dur, fin) {
+  g = cam.g + Math.atan2(Math.sin(g - cam.g), Math.cos(g - cam.g));   // por el camino corto
+  cam.vg = cam.vi = 0; cam.v.set(0, 0, 0);
+  if (!dur) { vuelo = null; cam.p.copy(p); cam.g = g; cam.i = i; fin && fin(); return; }
+  vuelo = { p0: cam.p.clone(), p1: p.clone(), g0: cam.g, g1: g, i0: cam.i, i1: i, t0: performance.now(), dur, fin };
 }
-function actualizarParedes(dt) {
-  _dir.copy(camara.position).sub(CENTRO).setY(0).normalize();
-  // Mirando un mueble o una pieza, las paredes son siempre opacas (la cámara puede quedar del otro lado del centro).
-  const opacas = modo === "volando" || modo === "mueble" || modo === "pieza";
-  for (const p of PAREDES) {
-    // 1 si la cámara está del lado de dentro de la pared; 0 si la pared se interpone.
-    const obj = opacas ? 1 : THREE.MathUtils.smoothstep(_dir.dot(p.normal), -0.05, 0.25);
-    p.t = p.t == null ? obj : p.t + (obj - p.t) * (1 - Math.exp(-dt * 10));
-    const t = p.t;
-    const op = OPACIDAD_CRISTAL + (1 - OPACIDAD_CRISTAL) * t;
-    for (const m of p.mallas) {
-      const mat = m.material;
-      mat.opacity = op;
-      const cristal = op < 0.999;
-      if (mat.transparent !== cristal) { mat.transparent = cristal; mat.needsUpdate = true; }
-      mat.depthWrite = !cristal;
-      mat.side = cristal ? THREE.DoubleSide : THREE.FrontSide;
-    }
-    if (p.canto) { p.canto.material.opacity = 0.55 * (1 - t); p.canto.visible = t < 0.999; }
-    if (p.rotulo) { p.rotulo.material.opacity = 0.95 * (1 - t); p.rotulo.visible = t < 0.999; }
+const mirando = (pos, target) => { const [g, i] = angulos(pos, target); return { p: pos, g, i }; };
+const volar = (pos, target, dur, fin) => volarA(mirando(pos, target), dur, fin);
+
+// Vista que encuadra un mueble entero en cualquier pantalla (de la caja a, b, mirándola desde dir), sin salir del cuarto.
+function deFrente(a, b, dir, ojos = 1.15) {
+  const c = a.clone().add(b).multiplyScalar(0.5), n = dir.clone().normalize(), t = b.clone().sub(a);
+  const vf = Math.tan(THREE.MathUtils.degToRad(camara.fov) / 2), an = Math.abs(n.x) > Math.abs(n.z) ? t.z : t.x;
+  const d = Math.max(t.y / 2 / vf / 0.8, an / 2 / (vf * camara.aspect) / 0.88), p = c.clone().addScaledVector(n, d);
+  p.x = THREE.MathUtils.clamp(p.x, -1.8, 1.8); p.z = THREE.MathUtils.clamp(p.z, -1.8, 1.8); p.y = Math.max(p.y, ojos);
+  c.y -= d * vf * 0.06;                                    // la barra de abajo tapa un poco
+  return { pos: p, target: c };
+}
+// Los sitios de la barra. Los que son un mueble abren su tarjeta; «Habitación» y «Cuadros», solo la vista.
+const VISTAS = {
+  "Habitación": { ver: () => ({ pos: v3(1.72, 1.72, 1.42), target: v3(-1.0, 0.95, -1.1) }) },
+  "Escritorio": { mueble: "escritorio", ver: () => ({ pos: v3(-0.55, 1.42, 0.62), target: v3(-1.95, 0.98, -0.42) }) },
+  "Vitrina": { mueble: "vitrina", ver: () => deFrente(v3(-1.15, 0.05, -1.6), v3(-0.25, 1.97, -1.6), v3(0.55, 0, 1), 1.62) },
+  "Cuadros": { ver: () => deFrente(v3(0.03, 1.1, -1.95), v3(1.87, 2.3, -1.95), v3(0, 0, 1)) },
+  "Juegos": { mueble: "expositor", ver: () => deFrente(v3(-1.7, 0, 0.68), v3(-1.7, 1.78, 1.77), v3(1, 0, -0.42)) },
+};
+for (const n of Object.keys(VISTAS)) { const b = document.createElement("button"); b.type = "button"; b.textContent = n; b.addEventListener("click", () => irVista(n)); barra.append(b); }
+function marcarVista(n) { for (const b of barra.children) { b.classList.toggle("act", b.textContent === n); if (b.textContent === n) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); } }
+const nombreVista = (m) => (m ? Object.keys(VISTAS).find((n) => VISTAS[n].mueble === m.id) || (m.id.startsWith("marco") ? "Cuadros" : "") : "");
+const estoyEn = (n) => cam.p.distanceTo(VISTAS[n].ver().pos) < 0.6;
+let tPista = 0;
+function pista(t, ms = 5000) { aviso.textContent = t; aviso.classList.remove("oculto"); clearTimeout(tPista); tPista = setTimeout(() => aviso.classList.add("oculto"), ms); }
+const quitarPista = () => aviso.classList.add("oculto");
+async function irVista(n, dur = 1500) {
+  if (!DATOS && dur) return;
+  await cerrarNiveles();
+  const v = VISTAS[n], m = v.mueble && MUEBLES.find((x) => x.id === v.mueble);
+  quitarPista();
+  if (m) return irMueble(m, true, dur, true);
+  marcarVista(n);
+  const e = v.ver();
+  volar(e.pos, e.target, dur);
+}
+
+// Muebles que no se atraviesan andando: [x0, x1, z0, z1]; C, el sitio del cuerpo.
+const C = 0.2, OBST = [[-2, -1.25, -1.35, 0.35], [-1.15, -0.25, -2, -1.58], [-1.1, -0.45, -0.85, -0.2], [0, 1.95, -1.98, -1.08], [-2, -1.68, 0.7, 1.75], [-0.45, 1.15, 1.55, 1.95], [-1.75, -1.3, -1.9, -1.45]];
+const cabe = (x, z) => Math.abs(x) < 2 - C && Math.abs(z) < 2 - C && !OBST.some(([a, b, c, d]) => x > a - C && x < b + C && z > c - C && z < d + C);
+const teclas = new Set();
+addEventListener("keyup", (e) => teclas.delete(e.code));
+addEventListener("blur", () => teclas.clear());
+const empuje = (n) => cam.v.add(v3(-Math.sin(cam.g) * n, 0, -Math.cos(cam.g) * n));
+// Al pasear se deja el mueble en el que se estaba.
+function aPasear() { if (pila.length) cerrarNiveles(); vuelo = null; marcarVista(""); quitarPista(); }
+function moverCamara(dt, ahora) {
+  if (vuelo) {
+    const f = vuelo, t = Math.min(1, (ahora - f.t0) / f.dur), k = t * t * t * (t * (t * 6 - 15) + 10);
+    cam.p.lerpVectors(f.p0, f.p1, k); cam.g = f.g0 + (f.g1 - f.g0) * k; cam.i = f.i0 + (f.i1 - f.i0) * k;
+    if (t >= 1) { vuelo = null; f.fin && f.fin(); }
+  } else if (modo === "dentro") {
+    const t = (...l) => (l.some((q) => teclas.has(q)) ? 1 : 0);
+    const ad = t("KeyW", "ArrowUp") - t("KeyS", "ArrowDown"), la = t("KeyD") - t("KeyA");
+    cam.vg += (t("ArrowLeft", "KeyQ") - t("ArrowRight", "KeyE")) * dt * 12;
+    const s = Math.sin(cam.g), c = Math.cos(cam.g), n = Math.hypot(ad, la) || 1;
+    cam.v.x += ((-s * ad + c * la) / n) * dt * 13; cam.v.z += ((-c * ad - s * la) / n) * dt * 13;
+    cam.v.multiplyScalar(Math.exp(-dt * 8)); cam.vg *= Math.exp(-dt * 9); cam.vi *= Math.exp(-dt * 9);
+    // Casi parada: quieta del todo (así deja de dibujarse).
+    if (cam.v.lengthSq() < 1e-7) cam.v.set(0, 0, 0);
+    if (Math.abs(cam.vg) < 1e-4) cam.vg = 0;
+    if (Math.abs(cam.vi) < 1e-4) cam.vi = 0;
+    cam.g += cam.vg * dt; cam.i = THREE.MathUtils.clamp(cam.i + cam.vi * dt, -1.1, 1.1);
+    const nx = cam.p.x + cam.v.x * dt, nz = cam.p.z + cam.v.z * dt, dentro = !cabe(cam.p.x, cam.p.z);
+    if (dentro || cabe(nx, cam.p.z)) cam.p.x = THREE.MathUtils.clamp(nx, -1.8, 1.8); else cam.v.x = 0;
+    if (dentro || cabe(cam.p.x, nz)) cam.p.z = THREE.MathUtils.clamp(nz, -1.8, 1.8); else cam.v.z = 0;
   }
-}
-
-let modo = "cargando";          // cargando | lejos | entrando | dentro | saliendo
-let anim = null;                 // { desde, hasta, t0, dur, fin }
-let reloj = 0;
-
-function animar(hasta, dur, fin) {
-  const v = new THREE.Vector3().copy(camara.position).sub(controles.target);
-  const desde = new THREE.Spherical().setFromVector3(v);
-  desde.theta = cercano(desde.theta, hasta.theta);   // por el camino corto
-  anim = { desde, hasta, t0: performance.now(), dur, fin, tDesde: controles.target.clone() };
-}
-const suave = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-
-// Ángulo equivalente a a más cercano a ref (para girar siempre por el camino corto).
-const cercano = (a, ref) => a + Math.round((ref - a) / (2 * Math.PI)) * 2 * Math.PI;
-
-function entrar() {
-  modo = "entrando";
-  renderer.domElement.style.cursor = "";
-  abrir("dentro");
-  aviso.classList.add("oculto");
-  // Entra por el punto del margen de esquina a esquina más cercano a donde esté la cámara.
-  const centro = (AZ_MIN + AZ_MAX) / 2;
-  const rel = cercano(esf.theta, centro) - centro;
-  const az = centro + THREE.MathUtils.clamp(rel, -(AZ_MAX - AZ_MIN) / 2 + 0.15, (AZ_MAX - AZ_MIN) / 2 - 0.15);
-  esf.theta = cercano(esf.theta, az);
-  camara.position.setFromSpherical(esf).add(CENTRO);
-  animar(new THREE.Spherical(cerca(), POLAR_CERCA, az), 1600, () => {
-    modo = "dentro";
-    controles.maxDistance = lejos() * 0.8;
-    controles.enabled = true;
-    salir.classList.remove("oculto");
-    textoAtras();
-  });
-}
-
-function alejar() {
-  modo = "saliendo";
-  controles.enabled = false;
-  salir.classList.add("oculto");
-  animar(new THREE.Spherical(lejos(), POLAR_LEJOS, esf.theta), 1300, () => {
-    modo = "lejos";
-    reloj = 0; Object.assign(GIRO, { phi: POLAR_LEJOS, vTheta: 0, vPhi: 0, auto: 1, pausa: 0 });
-    aviso.classList.remove("oculto");
-  });
+  camara.position.copy(cam.p); camara.rotation.set(cam.i, cam.g, 0, "YXZ");
+  camara.updateMatrixWorld();
 }
 salir.addEventListener("click", () => history.back());
 
-// --- Tocar el bloque (sin arrastrar) para entrar -----------------------------------------------------
+// --- Tocar y arrastrar ---------------------------------------------------------------------------------------
 const rayo = new THREE.Raycaster();
-let pulsado = null;
+const apuntar = (x, y) => rayo.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), camara);
 const enOrdenador = () => modo === "pieza" && piezaSel && piezaSel.it.pc;
-// Vista de lejos: arrastrar gira la habitación a mano (con inercia); al soltarla, a los pocos segundos vuelve a
-// girar sola, poco a poco. Tocar sin arrastrar sigue entrando.
-const GIRO = { arrastre: null, vTheta: 0, vPhi: 0, phi: POLAR_LEJOS, pausa: 0, auto: 1 };
-// --- Mover cajas en la vitrina: pulsar una y arrastrarla a otro hueco (las demás se recolocan al soltar) ---
-let MOVER = null;   // { p, x, y, activo, objs: [{ o, p0 }], plano, punto0, s0, clave, destino }
-const marcaHueco = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffd58a, transparent: true, opacity: 0.16, depthWrite: false }));
+// Qué hay bajo el puntero: una pieza ({ p, m, cerca }) o un mueble ({ m } o { vista }). Lo tapado no cuenta.
+const caja3 = (...l) => new THREE.Box3(v3(l[0], l[2], l[4]), v3(l[1], l[3], l[5]));
+const ZONAS = [["Escritorio", caja3(-2, -1.2, 0.02, 1.3, -1.4, 0.4)], ["Escritorio", caja3(-1.2, -0.35, 0.02, 1.45, -0.95, -0.05)],   // la silla, también
+  ["Vitrina", caja3(-1.17, -0.23, 0.02, 1.98, -2, -1.56)], ["Cuadros", caja3(0.03, 1.87, 1.1, 2.35, -2.01, -1.88)], ["Juegos", caja3(-2.01, -1.64, 0.02, 1.8, 0.68, 1.77)]];
+const primerSolido = () => (RAIZ ? rayo.intersectObject(RAIZ, true).find((q) => q.object.isMesh) : null);
+function objetivo(x, y) {
+  apuntar(x, y);
+  const todas = MUEBLES.flatMap((m) => m.piezas);
+  const h = rayo.intersectObjects(todas.map((p) => p.obj), true)[0], s = primerSolido();
+  if (h && !(s && s.distance < h.distance - 0.03)) {
+    let o = h.object;
+    while (o && !o.userData.pieza) o = o.parent;
+    const m = o && MUEBLES.find((q) => q.piezas.some((p) => p.obj === o));
+    if (m) { const n = nombreVista(m); return { p: m.piezas.find((p) => p.obj === o), m, cerca: m === actual || !n || estoyEn(n) || h.distance < 1.3 }; }
+  }
+  if (!s) return null;
+  const marco = MUEBLES.find((m) => m.id.startsWith("marco") && m.caja.containsPoint(s.point));
+  if (marco && (estoyEn("Cuadros") || s.distance < 1.3 || esCuadro(actual))) return marco === actual ? null : { m: marco };
+  const z = ZONAS.find(([, c]) => c.containsPoint(s.point));
+  if (!z || nombreVista(actual) === z[0] || (!pila.length && !VISTAS[z[0]].mueble && estoyEn(z[0]))) return null;
+  return { vista: z[0] };
+}
+async function tocar(x, y) {
+  rotulo.hidden = true;
+  if (!DATOS || modo === "volando") return;
+  if (enOrdenador()) return tocarPantalla(x, y);
+  const h = objetivo(x, y);
+  if (modo === "pieza") {
+    if (h && h.p && h.m === actual) return h.p.it === piezaSel.it ? verFicha(piezaSel) : irPiezaVecina(h.p);
+    return history.back();                                 // tocar fuera la cierra
+  }
+  if (!h) return;
+  if (h.p && h.m === actual) return irPieza(h.p);
+  if (h.p && h.cerca) { await cerrarNiveles(); return irDirecta(h.p, h.m); }
+  if (h.p || h.vista) return irVista(h.vista || nombreVista(h.m));
+  if (esCuadro(actual) && esCuadro(h.m)) return volarACuadro(h.m);
+  await cerrarNiveles();
+  irMueble(h.m);
+}
+
+// Mover de sitio: arrastrar una caja de la vitrina o un juego a otro hueco (si está ocupado, se intercambian).
+let MOVER = null;   // { p, x, y, activo, objs: [{ o, p0 }], plano, punto0, s0, destino }
+let guardandoHueco = false;
+const marcaHueco = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffd58a, transparent: true, opacity: 0.2, depthWrite: false, toneMapped: false }));
 marcaHueco.visible = false; marcaHueco.renderOrder = 9;
 escena.add(marcaHueco);
-const _pm = new THREE.Vector3();
-function puntoEnPlano(x, y, plano) {
-  rayo.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), camara);
-  return rayo.ray.intersectPlane(plano, new THREE.Vector3());
-}
-function empezarMover() {
-  const m = MOVER, s0 = m.p.obj.userData.hueco;
-  m.activo = true; m.s0 = s0; m.clave = m.p.obj.userData.clave;
-  m.objs = actual.piezas.filter((q) => q.obj.userData.hueco === s0).map((q) => ({ o: q.obj, p0: q.obj.position.clone() }));
-  const c = new THREE.Box3(); m.objs.forEach(({ o }) => c.expandByObject(o));
-  m.plano = new THREE.Plane(new THREE.Vector3(0, 0, 1), -c.getCenter(_pm).z);
-  m.punto0 = puntoEnPlano(m.x, m.y, m.plano);
-  etiquetas.classList.add("oculto");
-  renderer.domElement.style.cursor = "grabbing";
+const puntoEnPlano = (x, y, plano) => { apuntar(x, y); return rayo.ray.intersectPlane(plano, v3(0, 0, 0)); };
+function cogerPieza(e) {
+  MOVER = null;
+  if (e.button || !DATOS || guardandoHueco || (modo !== "dentro" && modo !== "mueble")) return;
+  const h = objetivo(e.clientX, e.clientY);
+  if (h && h.p && h.cerca && h.p.obj.userData.hueco != null) MOVER = { p: h.p, x: e.clientX, y: e.clientY, activo: false, destino: null, juego: h.m.id === "expositor" };
 }
 function moverA(x, y) {
-  const m = MOVER, q = m.punto0 && puntoEnPlano(x, y, m.plano);
+  const m = MOVER;
+  if (!m.activo) {
+    m.activo = true; m.s0 = m.p.obj.userData.hueco; m.clave = m.p.obj.userData.clave;
+    vuelo = null; rotulo.hidden = true; quitarPista(); etiquetas.classList.add("oculto"); lienzo.style.cursor = "grabbing";
+    const suyas = MUEBLES.find((q) => q.id === m.p.mueble).piezas.filter((q) => q.obj.userData.hueco === m.s0);
+    m.objs = suyas.map((q) => ({ o: q.obj, p0: q.obj.position.clone() }));
+    const c = new THREE.Box3(); m.objs.forEach(({ o }) => c.expandByObject(o));
+    m.plano = new THREE.Plane().setFromNormalAndCoplanarPoint(m.juego ? v3(1, 0, 0) : v3(0, 0, 1), c.getCenter(v3(0, 0, 0)));
+    m.punto0 = puntoEnPlano(m.x, m.y, m.plano);
+  }
+  const q = m.punto0 && puntoEnPlano(x, y, m.plano);
   if (!q) return;
-  const d = q.clone().sub(m.punto0);
-  m.objs.forEach(({ o, p0 }) => o.position.set(p0.x + d.x, p0.y + d.y, p0.z + 0.04));
-  const h = huecoEn(q);
+  const d = q.clone().sub(m.punto0); d[m.juego ? "x" : "z"] = 0.05;
+  m.objs.forEach(({ o, p0 }) => o.position.copy(p0).add(d));
+  // Apuntar al suelo de la balda de abajo (visto desde arriba cae algo por debajo de ella) cuenta como esa balda.
+  const en = m.juego ? huecoJuegoEn : huecoEn, sube = v3(0, 0.05, 0);
+  let h = en(q);
+  for (let i = 0; !h && i < 6; i++) h = en(q.add(sube));
   m.destino = h ? h.s : null;
   marcaHueco.visible = !!h && h.s !== m.s0;
   if (h) { h.caja.getCenter(marcaHueco.position); h.caja.getSize(marcaHueco.scale); }
   despierto = performance.now() + 900;
 }
-async function soltarMover() {
+// Suelta lo que se lleva (vale = false: lo devuelve a su sitio). Devuelve true si se estaba moviendo algo.
+function soltarMover(vale) {
   const m = MOVER; MOVER = null; marcaHueco.visible = false;
-  renderer.domElement.style.cursor = "";
-  const cambios = m.destino != null ? cambioDeHueco(m.clave, m.destino) : [];
-  if (!cambios.length) { m.objs.forEach(({ o, p0 }) => o.position.copy(p0)); etiquetas.classList.remove("oculto"); despierto = performance.now() + 900; return; }
-  try { await guardarHuecos(cambios, DATOS.origen === "sesion" && !(import.meta.env.DEV && window.__labSinGuardar)); }
-  catch (err) { console.error(err); $("estado").textContent = "No se pudo guardar el cambio de hueco"; }
-  await remontar();
+  if (!m || !m.activo) return false;
+  lienzo.style.cursor = ""; despierto = performance.now() + 900;
+  const cambios = vale && m.destino != null ? (m.juego ? cambioDeJuego : cambioDeHueco)(m.clave, m.destino) : [];
+  if (!cambios.length) { m.objs.forEach(({ o, p0 }) => o.position.copy(p0)); return true; }
+  const antes = cambios.map(({ it }) => ({ it, slot: it.slot }));
+  guardandoHueco = true;
+  guardarHuecos(cambios, guardarDatos())
+    .catch((err) => { console.error(err); for (const a of antes) a.it.slot = a.slot; avisoBreve("No se pudo guardar el cambio de sitio. Inténtalo otra vez."); })
+    .then(remontar).catch(console.error).finally(() => (guardandoHueco = false));
+  return true;
 }
 
-renderer.domElement.addEventListener("pointerdown", (e) => {
-  pulsado = { x: e.clientX, y: e.clientY };
-  if (modo === "mueble" && actual && actual.id === "vitrina" && e.isPrimary) {
-    const p = piezaEn(e.clientX, e.clientY);
-    if (p && p.obj.userData.hueco != null) { MOVER = { p, x: e.clientX, y: e.clientY, activo: false }; renderer.domElement.setPointerCapture(e.pointerId); }
-  }
-  if (modo === "lejos" && e.isPrimary) {
-    GIRO.arrastre = { x: e.clientX, y: e.clientY, t: performance.now() };
-    GIRO.vTheta = GIRO.vPhi = 0;
-    renderer.domElement.setPointerCapture(e.pointerId);
-    renderer.domElement.style.cursor = "grabbing";
-  }
+const dedos = new Map();
+let dedo = null, toque = null, inicio = null, pinza = 0;
+lienzo.addEventListener("pointerdown", (e) => {
+  dedos.set(e.pointerId, e);
+  lienzo.setPointerCapture(e.pointerId);
+  dedo = { x: e.clientX, y: e.clientY };
+  if (dedos.size > 1) { toque = inicio = null; soltarMover(false); return; }
+  toque = inicio = { x: e.clientX, y: e.clientY };
   // En el ordenador, una pestaña se puede arrastrar para cambiarla de orden.
-  if (enOrdenador() && piezaSel.it.pc.agarrar(uvPantalla(e.clientX, e.clientY))) renderer.domElement.setPointerCapture(e.pointerId);
+  if (enOrdenador()) piezaSel.it.pc.agarrar(uvPantalla(e.clientX, e.clientY)); else cogerPieza(e);
 });
-function soltarGiro() {
-  if (!GIRO.arrastre) return;
-  if (performance.now() - GIRO.arrastre.t > 90) GIRO.vTheta = GIRO.vPhi = 0;   // se paró antes de soltar: sin inercia
-  GIRO.arrastre = null;
-  GIRO.pausa = performance.now() + 3500;
-  renderer.domElement.style.cursor = modo === "lejos" ? "grab" : "";
+// Con una pieza delante (o un cuadro, con el dedo), deslizar pasa a la de al lado en vez de girar la vista.
+const deslizando = (e) => modo === "pieza" || (modo === "mueble" && esCuadro(actual) && e.pointerType !== "mouse");
+lienzo.addEventListener("pointermove", (e) => {
+  if (!dedos.has(e.pointerId)) return senalar(e);
+  dedos.set(e.pointerId, e);
+  if (enOrdenador() && piezaSel.it.pc.arrastre) { piezaSel.it.pc.arrastrar(uvPantalla(e.clientX, e.clientY)); lienzo.style.cursor = "grabbing"; return; }
+  if (MOVER) { if (MOVER.activo || Math.hypot(e.clientX - MOVER.x, e.clientY - MOVER.y) > 9) { toque = inicio = null; moverA(e.clientX, e.clientY); } return; }
+  if (deslizando(e) || modo === "volando" || !DATOS) return;
+  if (toque) { if (Math.hypot(e.clientX - toque.x, e.clientY - toque.y) < 7) return; toque = null; dedo = { x: e.clientX, y: e.clientY }; aPasear(); lienzo.style.cursor = "grabbing"; }
+  if (dedos.size === 2) {
+    const [a, b] = [...dedos.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    if (pinza) { if (pila.length || vuelo) aPasear(); empuje((d - pinza) * 0.02); }
+    pinza = d; return;
+  }
+  const k = 15.6 / innerHeight;
+  cam.vg += (e.clientX - dedo.x) * k; cam.vi += (e.clientY - dedo.y) * k;
+  dedo = { x: e.clientX, y: e.clientY };
+});
+function soltarDedo(e) {
+  dedos.delete(e.pointerId); pinza = 0; lienzo.style.cursor = "";
+  const q = [...dedos.values()][0]; if (q) dedo = { x: q.clientX, y: q.clientY };
 }
-renderer.domElement.addEventListener("pointercancel", () => { soltarGiro(); if (MOVER && MOVER.activo) { MOVER.destino = null; soltarMover(); } MOVER = null; });
-renderer.domElement.addEventListener("pointerup", (e) => {
-  soltarGiro();
-  if (MOVER) { const m = MOVER; if (m.activo) { pulsado = null; return soltarMover(); } MOVER = null; }
-  if (enOrdenador() && piezaSel.it.pc.soltar()) { pulsado = null; return; }
-  // Deslizar a los lados viendo una pieza: a la de al lado (hacia la izquierda, la siguiente).
-  if (pulsado && (modo === "pieza" || (modo === "mueble" && esCuadro(actual)))) {
-    const dx = e.clientX - pulsado.x, dy = e.clientY - pulsado.y;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { pulsado = null; return irVecino(dx < 0 ? 1 : -1); }
-    // En los cuadros, deslizar hacia arriba lleva al de abajo y hacia abajo al de arriba (como pasar página en vertical).
-    if (Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.5) { pulsado = null; return irVertical(dy < 0 ? 1 : -1); }
+lienzo.addEventListener("pointercancel", (e) => { soltarDedo(e); toque = inicio = null; soltarMover(false); });
+lienzo.addEventListener("pointerup", (e) => {
+  const t = toque, i = inicio, desliza = deslizando(e); toque = inicio = null;
+  soltarDedo(e);
+  if (soltarMover(true)) return;
+  if (enOrdenador() && piezaSel.it.pc.soltar()) return;
+  if (!i || fichaAbierta()) return;
+  const dx = e.clientX - i.x, dy = e.clientY - i.y;
+  if (desliza) {
+    // Hacia la izquierda, la siguiente; hacia arriba, la de abajo (como pasar página).
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) return irVecino(dx < 0 ? 1 : -1);
+    if (Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.5) return irVertical(dy < 0 ? 1 : -1);
   }
-  if (!pulsado || Math.hypot(e.clientX - pulsado.x, e.clientY - pulsado.y) > 8) return;
-  pulsado = null;
-  if (modo === "dentro") return irMueble(muebleEn(e.clientX, e.clientY));
-  if (modo === "mueble") { const p = piezaEn(e.clientX, e.clientY); if (p) irPieza(p); return; }
-  if (modo === "pieza" && piezaSel && piezaSel.it.pc) return tocarPantalla(e.clientX, e.clientY);
-  if (modo === "pieza") return history.back();   // tocar fuera de la tarjeta la cierra
-  if (modo !== "lejos") return;
-  const p = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-  rayo.setFromCamera(p, camara);
-  if (rayo.intersectObjects(escena.children, true).length) entrar();
+  if (t && Math.hypot(dx, dy) < 8) tocar(e.clientX, e.clientY);
 });
-renderer.domElement.addEventListener("pointermove", (e) => {
-  if (MOVER) {
-    if (!MOVER.activo && Math.hypot(e.clientX - MOVER.x, e.clientY - MOVER.y) > 10) empezarMover();
-    if (MOVER.activo) { moverA(e.clientX, e.clientY); return; }
-  }
-  if (GIRO.arrastre && modo === "lejos") {
-    const a = GIRO.arrastre, ahora = performance.now(), dt = Math.max(1, ahora - a.t);
-    const k = (2.4 * Math.PI) / Math.max(innerWidth, 600);   // ~ media vuelta por pantalla de ancho
-    const dTh = -(e.clientX - a.x) * k, dPh = -(e.clientY - a.y) * k * 0.6;
-    esf.theta += dTh;
-    GIRO.phi = THREE.MathUtils.clamp(GIRO.phi + dPh, 0.6, 1.3);
-    // Velocidad suavizada y con tope (un tirón rápido no la pone a dar vueltas sin fin).
-    const lim = (v, m) => THREE.MathUtils.clamp(v, -m, m);
-    GIRO.vTheta = lim(GIRO.vTheta * 0.5 + (dTh / Math.max(dt, 16)) * 500, 4);
-    GIRO.vPhi = lim(GIRO.vPhi * 0.5 + (dPh / Math.max(dt, 16)) * 500, 1.2);
-    a.x = e.clientX; a.y = e.clientY; a.t = ahora;
-    GIRO.auto = 0;
-    return;
-  }
-  if (modo === "lejos" && e.pointerType === "mouse" && !e.buttons) renderer.domElement.style.cursor = "grab";
-  if (enOrdenador() && piezaSel.it.pc.arrastre) { piezaSel.it.pc.arrastrar(uvPantalla(e.clientX, e.clientY)); renderer.domElement.style.cursor = "grabbing"; return; }
-  if (e.pointerType !== "mouse" || e.buttons) return;
-  if (modo === "dentro") resaltar(muebleEn(e.clientX, e.clientY));
-  else if (modo === "mueble") renderer.domElement.style.cursor = piezaEn(e.clientX, e.clientY) ? "pointer" : "";
-  else if (modo === "pieza" && piezaSel && piezaSel.it.pc) renderer.domElement.style.cursor = piezaSel.it.pc.sobre(uvPantalla(e.clientX, e.clientY)) ? "pointer" : "";
-});
+lienzo.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (!DATOS || modo === "volando") return;
+  if (modo === "pieza") { if (e.deltaY > 0 && !piezaSel.it.pc && !fichaAbierta()) history.back(); return; }
+  aPasear(); empuje(-Math.sign(e.deltaY) * 0.55);
+}, { passive: false });
+// El nombre de lo que hay bajo el ratón.
+let tMira = 0;
+lienzo.addEventListener("pointerleave", () => (rotulo.hidden = true));
+function senalar(e) {
+  if (e.pointerType !== "mouse" || e.buttons || performance.now() - tMira < 90 || !DATOS) return;
+  tMira = performance.now();
+  if (enOrdenador()) { rotulo.hidden = true; lienzo.style.cursor = piezaSel.it.pc.sobre(uvPantalla(e.clientX, e.clientY)) ? "pointer" : ""; return; }
+  const h = modo === "volando" ? null : objetivo(e.clientX, e.clientY);
+  const t = !h ? "" : h.vista || (h.p ? (h.p === piezaSel ? "" : h.cerca ? h.p.it.name || "Ordenador" : nombreVista(h.m)) : h.m.nombre);
+  lienzo.style.cursor = h ? "pointer" : "";
+  rotulo.hidden = !t;
+  if (t) { rotulo.textContent = t; rotulo.style.transform = `translate(${Math.min(e.clientX + 16, innerWidth - rotulo.offsetWidth - 10)}px, ${Math.max(10, e.clientY - 38)}px)`; }
+}
 
 // --- Fase 3: muebles y piezas ----------------------------------------------------------------------------
 // Dentro de la habitación, tocar un mueble acerca la cámara de frente a él: arriba sale su resumen (piezas,
@@ -385,14 +327,8 @@ const CATN = { pokemon: "Pokémon", dragonball: "Dragon Ball", futbol: "Fútbol"
 let MUEBLES = [];          // { id, nombre, caja, normal, piezas: [{it, obj}] }
 let actual = null;         // mueble en el que estamos
 let piezaSel = null;       // { it, obj } de la tarjeta rápida
-let vuelta = null;         // cámara a la que volver al salir del mueble: { pos, target }
+let vuelta = null;         // cámara a la que volver al salir del mueble (estadoCam)
 let vueltaMueble = null;   // cámara del mueble, para volver desde la pieza
-let vuelo = null;          // { p0, p1, q0, q1, t0, dur, fin }
-const mirada = new THREE.Vector3().copy(CENTRO);   // a dónde mira la cámara fuera de los controles
-
-function volar(pos, target, dur, fin) {
-  vuelo = { p0: camara.position.clone(), p1: pos.clone(), q0: mirada.clone(), q1: target.clone(), t0: performance.now(), dur, fin };
-}
 
 // Encuadre de una caja vista desde dir: distancia para que quepa con un margen.
 function encuadre(caja, dir, margen) {
@@ -436,56 +372,6 @@ function prepararMuebles(raiz, piezas, cajaVacio, pantallas = []) {
     const ps = pantallas.map((p) => { const it = { id: "pantalla_" + p.pantalla, pantalla: p.pantalla, pc: p.pc }; p.obj.userData.pieza = it; return { it, obj: p.obj }; });
     MUEBLES.push({ id: "escritorio", nombre: "Escritorio", caja, normal: new THREE.Vector3(1, 0, 0), piezas: ps });
   }
-}
-
-// Contorno que resalta el mueble bajo el puntero.
-const resalte = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
-  new THREE.LineBasicMaterial({ color: 0xffd58a, transparent: true, opacity: 0.9, depthTest: false }));
-resalte.visible = false;
-resalte.renderOrder = 10;
-escena.add(resalte);
-function resaltar(m) {
-  resalte.visible = !!m;
-  renderer.domElement.style.cursor = m ? "pointer" : "";
-  if (!m) return;
-  m.caja.getCenter(resalte.position);
-  m.caja.getSize(resalte.scale);
-}
-// Cuánto recorre el rayo dentro de la caja: si solo la roza (un mueble del fondo que asoma por el borde), en el
-// móvil no cuenta, y gana el que esté más cerca del dedo.
-function cuerda(r, b) {
-  let t0 = -Infinity, t1 = Infinity;
-  for (const k of ["x", "y", "z"]) { const a = (b.min[k] - r.origin[k]) / r.direction[k], c = (b.max[k] - r.origin[k]) / r.direction[k]; t0 = Math.max(t0, Math.min(a, c)); t1 = Math.min(t1, Math.max(a, c)); }
-  return t1 - t0;
-}
-function muebleEn(x, y) {
-  rayo.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), camara);
-  let mejor = null, dm = Infinity;
-  const p = new THREE.Vector3();
-  for (const m of MUEBLES) if (rayo.ray.intersectBox(m.caja, p)) { if (esMovil() && cuerda(rayo.ray, m.caja) < 0.06) continue; const d = p.distanceTo(rayo.ray.origin); if (d < dm) { dm = d; mejor = m; } }
-  // Con el dedo, los muebles pequeños (los cuadros) cuestan de acertar: vale tocar cerca de su contorno.
-  if (!mejor && esMovil()) {
-    let dmin = 36;
-    for (const m of MUEBLES) {
-      const b = m.caja, q = [];
-      for (const cx of [b.min.x, b.max.x]) for (const cy of [b.min.y, b.max.y]) for (const cz of [b.min.z, b.max.z]) q.push(new THREE.Vector3(cx, cy, cz).project(camara));
-      if (q.some((v) => v.z > 1)) continue;
-      const sx = q.map((v) => ((v.x + 1) / 2) * innerWidth), sy = q.map((v) => ((1 - v.y) / 2) * innerHeight);
-      const dx = Math.max(Math.min(...sx) - x, 0, x - Math.max(...sx)), dy = Math.max(Math.min(...sy) - y, 0, y - Math.max(...sy));
-      const d = Math.hypot(dx, dy);
-      if (d < dmin) { dmin = d; mejor = m; }
-    }
-  }
-  return mejor;
-}
-function piezaEn(x, y) {
-  if (!actual) return null;
-  rayo.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), camara);
-  const hit = rayo.intersectObjects(actual.piezas.map((p) => p.obj), true)[0];
-  if (!hit) return null;
-  let o = hit.object;
-  while (o && !o.userData.pieza) o = o.parent;
-  return o ? actual.piezas.find((p) => p.obj === o) : null;
 }
 
 // --- Paneles ---
@@ -977,7 +863,7 @@ function cargarColeccion(demo = false) {
     .then((D) => {
       if (!D) { cargada = false; estado.textContent = ""; acceso && acceso.mostrar(); return; }
       return montarColeccion(escena, RAIZ, renderer, D).then((res) => {
-        aligerar(res.grupo);
+        aligerar(res.grupo); vestirPiezas(res.piezas);
         DATOS = D; grupoCol = res.grupo; PIEZAS3D = res.piezas;
         prepararMuebles(RAIZ, res.piezas, cajaVacio, montarPantallas(escena, D, JSON.parse(sessionStorage.getItem("hab-pc") || "{}"), miniaturaPieza));
         avisoEbay();
@@ -985,6 +871,8 @@ function cargarColeccion(demo = false) {
         estado.textContent = (D.origen === "sesion" ? "Tu colección" : "Copia de prueba") + " · " + D.items.length + " piezas";
         $("salirCuenta").hidden = D.origen !== "sesion";
         $("exportar").hidden = false;
+        barra.classList.remove("oculto"); marcarVista("Habitación");
+        pista(LIGERO ? "Toca un mueble o una pieza · arrastra para mirar" : "Pulsa un mueble o una pieza · arrastra para mirar · W A S D para pasear", 9000);
       });
     })
     .catch((e) => { console.error(e); cargada = false; estado.textContent = "No se ha podido cargar la colección"; });
@@ -1007,7 +895,7 @@ async function ponerPieza(it) {
 // Vuelve a montar las piezas en los muebles (pieza nueva o cambio de hueco) y repinta lo que depende de ellas.
 async function remontar() {
   const res = await montarColeccion(escena, RAIZ, renderer, DATOS);
-  aligerar(res.grupo);
+  aligerar(res.grupo); vestirPiezas(res.piezas);
   if (grupoCol) escena.remove(grupoCol);
   grupoCol = res.grupo; PIEZAS3D = res.piezas;
   for (const m of MUEBLES) if (m.id !== "escritorio") m.piezas = res.piezas.filter((p) => p.mueble === m.id);
@@ -1025,7 +913,7 @@ async function remontar() {
 const CAMPOS = ["items", "ventas", "objetivos", "media", "resumen", "ajustes"];
 const huella = (D) => JSON.stringify(CAMPOS.map((k) => D[k] ?? null));
 let releyendo = false, ultimaLectura = Date.now(), pendiente = null;
-const libre = () => !fichaAbierta() && !formAbierto() && !anim && (["lejos", "dentro", "mueble"].includes(modo) || (modo === "pieza" && piezaSel && piezaSel.it.pc));
+const libre = () => !fichaAbierta() && !formAbierto() && !MOVER && !guardandoHueco && (["dentro", "mueble"].includes(modo) || (modo === "pieza" && piezaSel && piezaSel.it.pc));
 async function releerColeccion(forzar = false) {
   if (releyendo || !DATOS || DATOS.origen !== "sesion" || (import.meta.env.DEV && window.__labSinGuardar)) return;
   if (!forzar && Date.now() - ultimaLectura < 15000) return;
@@ -1134,7 +1022,25 @@ function abrirFicha(p) {
 const pila = [];   // niveles abiertos: "dentro" | "mueble" | "pieza"
 function abrir(nivel, historia = true) { pila.push(nivel); if (historia) history.pushState({ hab: pila.length }, ""); }
 function textoAtras() {
-  salir.textContent = modo === "pieza" && piezaSel && piezaSel.it.pc ? "← Volver al escritorio" : modo === "pieza" ? "← Volver al mueble" : modo === "mueble" ? "← Volver a la habitación" : "← Alejar";
+  salir.textContent = enOrdenador() ? "← Volver al escritorio" : modo === "pieza" ? "← Volver al mueble" : "← Volver a la habitación";
+  salir.classList.toggle("oculto", !pila.length);
+  document.body.classList.toggle("en-pieza", pila[pila.length - 1] === "pieza");
+}
+// Cierra de golpe lo que haya abierto (mueble, pieza) y quita sus pasos del historial, sin mover la cámara.
+let alVolver = null;
+function cerrarNiveles() {
+  const n = pila.length;
+  if (!n) return Promise.resolve();
+  cerrarBuscador(); cerrarAjustePull(); cerrarMovil();
+  if (piezaSel && piezaSel.it.pc) piezaSel.it.pc.sobre(null);
+  for (const el of [ficha, tarjeta, etiquetas]) el.classList.add("oculto");
+  pila.length = 0; actual = piezaSel = null; vuelo = null; modo = "dentro";
+  marcarVista(""); flechas(); textoAtras();
+  return new Promise((ok) => {
+    const t = setTimeout(() => { alVolver = null; ok(); }, 800);
+    alVolver = () => { clearTimeout(t); ok(); };
+    history.go(-n);
+  });
 }
 // Lo que se encuadra de un mueble: los marcos enteros; la vitrina y el expositor, solo las baldas con piezas
 // (así la cámara se acerca más y no se le cruzan la silla ni la tele).
@@ -1147,39 +1053,53 @@ function zonaVista(m) {
   z.max.y = Math.min(m.caja.max.y, Math.max(c.max.y + 0.1, z.min.y + 0.55));
   return z;
 }
-function irMueble(m, historia = true, dur = 1200) {
-  if (!m || modo !== "dentro") return;
-  resaltar(null);
+const vistaMueble = (m) => { const v = Object.values(VISTAS).find((x) => x.mueble === m.id); return v ? v.ver() : encuadre(zonaVista(m), m.normal, 1.12); };
+// desdeBarra: «Volver» lleva a la vista de la habitación en vez de a donde se estaba.
+function irMueble(m, historia = true, dur = 1200, desdeBarra = false) {
+  if (!m || modo !== "dentro" || pila.length || alVolver) return;
   actual = m;
-  vuelta = { pos: camara.position.clone(), target: controles.target.clone() };
-  mirada.copy(controles.target);
-  controles.enabled = false;
+  const h = VISTAS["Habitación"].ver();
+  vuelta = desdeBarra ? mirando(h.pos, h.target) : estadoCam();
   modo = "volando";
-  const e = encuadre(zonaVista(m), m.normal, 1.12);
-  volar(e.pos, e.target, dur, () => { modo = "mueble"; textoAtras(); resumen(m); flechas(); });
-  abrir("mueble", historia);
+  quitarPista(); marcarVista(nombreVista(m));
+  abrir("mueble", historia); textoAtras();
+  const e = vistaMueble(m);
+  volar(e.pos, e.target, dur, () => {
+    modo = "mueble"; textoAtras(); resumen(m); flechas();
+    if ((m.id === "vitrina" || m.id === "expositor") && m.piezas.length) pista("Arrastra " + (m.id === "vitrina" ? "una caja" : "un juego") + " para cambiar de sitio · toca para ver de cerca");
+  });
+}
+// De un toque a una pieza que está cerca, sin pararse en su mueble («Volver» sí pasa por él).
+function irDirecta(p, m) {
+  if (modo !== "dentro" || pila.length || alVolver) return;
+  actual = m; vuelta = estadoCam();
+  abrir("mueble");
+  modo = "mueble";
+  irPieza(p);
+  const e = vistaMueble(m); vueltaMueble = mirando(e.pos, e.target);
 }
 // Cámara para ver una pieza de cerca: todas sus unidades (las dos ETB apiladas, por ejemplo) o, si es un
 // monitor, su pantalla de frente.
+const FRENTES = { expositor: v3(1, 0, 0) };
 function encuadrePieza(p) {
+  if (p.it.pc) return encuadrePantalla(p.obj);
   const caja = new THREE.Box3();
   actual.piezas.filter((q) => q.it === p.it).forEach((q) => caja.expandByObject(q.obj));
-  const e = p.it.pc ? encuadrePantalla(p.obj) : encuadre(caja, actual.normal, 1.7);
-  // La tarjeta tapa la parte de abajo de la pantalla: la pieza sube a la parte de arriba.
-  const vis = 2 * e.pos.distanceTo(e.target) * Math.tan(THREE.MathUtils.degToRad(camara.fov) / 2);
-  const baja = p.it.pc ? 0 : vis * 0.16;
-  e.pos.y -= baja; e.target.y -= baja;
-  return e;
+  const c = caja.getCenter(v3(0, 0, 0)), t = caja.getSize(v3(0, 0, 0)), n = FRENTES[actual.id] || actual.normal;
+  const vf = Math.tan(THREE.MathUtils.degToRad(camara.fov) / 2), an = Math.abs(n.x) > 0.5 ? t.z : t.x, fo = Math.abs(n.x) > 0.5 ? t.x : t.z;
+  const d = Math.max(0.24, t.y / 2 / vf / 0.5, an / 2 / (vf * camara.aspect) / 0.72) + fo / 2;
+  c.y -= d * vf * 0.24;                                    // la tarjeta tapa la parte de abajo: la pieza, algo más arriba
+  return { pos: c.clone().addScaledVector(n, d), target: c };
 }
 function irPieza(p, historia = true, dur = 800) {
   piezaSel = p;
-  vueltaMueble = { pos: camara.position.clone(), target: mirada.clone() };
-  modo = "volando";
+  vueltaMueble = estadoCam();
+  modo = "volando"; quitarPista(); rotulo.hidden = true;
   etiquetas.classList.add("oculto");
-  if (p.it.pc || esMovil()) tarjeta.classList.add("oculto");   // en el ordenador, solo la pantalla; en el móvil, la pieza sin tapar
+  tarjeta.classList.add("oculto");   // la pieza (o la pantalla), sin nada que la tape
   const e = encuadrePieza(p);
   volar(e.pos, e.target, dur, () => { modo = "pieza"; textoAtras(); abrirFicha(p); flechas(); });
-  abrir("pieza", historia);
+  abrir("pieza", historia); textoAtras();
 }
 
 // --- Pasar a la pieza (o al monitor) de al lado sin salir: flechas ‹ ›, deslizar a los lados y las teclas ← → ---
@@ -1272,7 +1192,7 @@ function irPiezaVecina(q) {
   if (!q) return;
   // Se cambia de pieza sin abrir otro paso: «Volver» sigue llevando al mueble.
   ficha.classList.add("oculto");
-  if (piezaSel.it.pc) { piezaSel.it.pc.sobre(null); renderer.domElement.style.cursor = ""; }
+  if (piezaSel.it.pc) { piezaSel.it.pc.sobre(null); lienzo.style.cursor = ""; }
   piezaSel = q;
   if (q.it.pc) tarjeta.classList.add("oculto");
   modo = "volando";
@@ -1333,28 +1253,21 @@ function retroceder() {
   if (nivel === "pieza") {
     cerrarBuscador(); cerrarAjustePull();
     ficha.classList.add("oculto");
-    if (piezaSel && piezaSel.it.pc) { piezaSel.it.pc.sobre(null); renderer.domElement.style.cursor = ""; }
-    if (piezaSel && (piezaSel.it.pc || esMovil())) resumen(actual);
+    if (piezaSel && piezaSel.it.pc) { piezaSel.it.pc.sobre(null); lienzo.style.cursor = ""; }
     cerrarMovil();
     piezaSel = null;
     modo = "volando";
     flechas();
-    volar(vueltaMueble.pos, vueltaMueble.target, 700, () => { modo = "mueble"; textoAtras(); resumen(actual); flechas(); });   // resumen: por si la pieza se ha vendido o borrado
+    textoAtras();
+    volarA(vueltaMueble, 700, () => { modo = "mueble"; textoAtras(); resumen(actual); flechas(); });   // resumen: por si la pieza se ha vendido o borrado
   } else if (nivel === "mueble") {
     tarjeta.classList.add("oculto");
     etiquetas.classList.add("oculto");
     modo = "volando";
     actual = null;
     flechas();
-    volar(vuelta.pos, vuelta.target, 1000, () => {
-      actual = null;
-      modo = "dentro";
-      controles.target.copy(vuelta.target);
-      controles.enabled = true;
-      textoAtras();
-    });
-  } else if (nivel === "dentro") {
-    alejar();
+    marcarVista(""); quitarPista(); textoAtras();
+    volarA(vuelta, 1000, () => { modo = "dentro"; });
   }
 }
 // «Ver ficha» abre la ficha completa (verFicha, src/ficha.js).
@@ -1385,6 +1298,7 @@ let saltarPop = false;   // el próximo «atrás» solo quita la ficha (abierta 
 function verFicha(p, suelta = false, textoCerrar) {
   if (fichaAbierta()) return;
   document.body.classList.add("con-ficha");
+  tonoPiezas(true); finas(null); rotulo.hidden = true;
   history.pushState({ hab: pila.length, ficha: true }, "");
   abrirFichaPieza({
     it: p.it, obj: p.obj, desde: rectPantalla(p.obj), D: DATOS,
@@ -1405,8 +1319,11 @@ function verFicha(p, suelta = false, textoCerrar) {
     },
   });
 }
-addEventListener("popstate", () => { if (saltarPop) { saltarPop = false; return; } if (fichaAbierta()) return cerrarFicha(); if (formAbierto()) { cerrarNuevoObjetivo(); cerrarNuevaPieza(); } if (pila.length && modo !== "volando" && !anim) retroceder(); else if (pila.length) setTimeout(() => dispatchEvent(new PopStateEvent("popstate")), 300); });
+addEventListener("popstate", () => { if (alVolver) { const f = alVolver; alVolver = null; return f(); } if (saltarPop) { saltarPop = false; return; } if (fichaAbierta()) return cerrarFicha(); if (formAbierto()) { cerrarNuevoObjetivo(); cerrarNuevaPieza(); } if (pila.length && modo !== "volando") retroceder(); else if (pila.length) setTimeout(() => dispatchEvent(new PopStateEvent("popstate")), 300); });
 addEventListener("keydown", (e) => {
+  // Andar: W A S D (Q y E giran) y las flechas, paseando; desde un mueble, W A S D lo deja.
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && DATOS && !formAbierto() && !fichaAbierta() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)
+    && (modo === "dentro" ? /^(Key[WASDQE]|Arrow)/ : modo === "mueble" ? /^Key[WASDQE]$/ : /^$/).test(e.code)) { e.preventDefault(); if (!e.repeat || !teclas.size) aPasear(); teclas.add(e.code); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !formAbierto() && !fichaAbierta() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return irVecino(e.key === "ArrowLeft" ? -1 : 1);
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !formAbierto() && !fichaAbierta() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) { e.preventDefault(); return irVertical(e.key === "ArrowUp" ? -1 : 1); }
   if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && enOrdenador() && (piezaSel.it.pc.solo ? piezaSel.it.pc.dtab === "tabla" : piezaSel.it.pc.tab === "coleccion") && !pcBuscando && !fichaAbierta() && !formAbierto()
@@ -1414,70 +1331,36 @@ addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (fichaAbierta()) { history.back(); return; }
   if (formAbierto()) { cerrarNuevoObjetivo(); cerrarNuevaPieza(); return; }
-  if (pila.length) history.back();
+  if (pila.length) history.back(); else if (DATOS && modo === "dentro") irVista("Habitación");
 });
 
 // --- Carga ---------------------------------------------------------------------------------------------
-new GLTFLoader().load(MODELO, (gltf) => {
-  const raiz = gltf.scene;
-  raiz.traverse((o) => {
-    if (o.isMesh && o.material.map) o.material.map.anisotropy = LIGERO ? Math.min(4, renderer.capabilities.getMaxAnisotropy()) : renderer.capabilities.getMaxAnisotropy();
-    if (o.isMesh) o.material.toneMapped = false;
-    if (o.name === "VitrinaCristal") o.material.depthWrite = false;
-    if (o.isMesh && o.name.startsWith("Silla")) silla = o;
-    if (o.isMesh && o.name === "Vitrina") prepararVitrina(o);
-    if (o.isMesh) {
-      // La ventana (su «cielo») se funde con la pared de la ventana.
-      const p = PAREDES.find((p) => o.name.startsWith(p.prefijo)) || (o.name.startsWith("Cielo") ? PAREDES[1] : null);
-      if (p) { o.material = o.material.clone(); p.mallas.push(o); }
-    }
-  });
-  escena.add(raiz);
-  // Ventana «real»: sin el panel de cielo liso del modelo, por el cristal se ve el fondo de verdad (el atardecer
-  // de Miami que rodea la habitación).
-  { const cielo = raiz.getObjectByName("Cielo"); if (cielo) cielo.visible = false; }
-  for (const l of LED.luces) escena.add(l);
-  ponerLed("#" + LED.color.getHexString(), false);
-  // Canto de cada pared de cristal: el contorno de su caja, que solo se ve cuando la pared se funde.
-  for (const p of PAREDES) {
-    if (!p.mallas.length) continue;
-    const caja = new THREE.Box3();
-    for (const m of p.mallas.filter((m) => !m.name.startsWith("Cielo"))) caja.expandByObject(m);
-    const t = new THREE.Vector3(), c = new THREE.Vector3();
-    caja.getSize(t); caja.getCenter(c);
-    const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(t.x, t.y, t.z));
-    p.canto = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0, depthWrite: false }));
-    p.canto.position.copy(c);
-    escena.add(p.canto);
-    serigrafia(p, caja);
-  }
-  carga.style.opacity = 0;
-  modo = "lejos";
-  aviso.classList.remove("oculto");
-  // Primero la habitación; después, la colección.
-  const estado = $("estado");
+{ const h = VISTAS["Habitación"].ver(); volar(h.pos, h.target, 0); }
+const estado = $("estado");
+montarCuarto(renderer, { ligero: LIGERO, progreso: (f) => { $("pct").textContent = Math.min(99, Math.round(f * 100)) + " %"; } }).then(({ grupo, raiz }) => {
+  escena.add(grupo);
   RAIZ = raiz;
-  // Sin sesión, la habitación enseña su propia pantalla de acceso (gira detrás); al entrar, carga la colección.
+  ponerLed("#" + LED.color.getHexString(), false);
+  carga.style.opacity = 0;
+  $("fondo").style.display = "none";
+  modo = "dentro";
+  // Primero la habitación; después, la colección. Sin sesión, enseña su propia pantalla de acceso delante.
   acceso = iniciarAcceso({
     alEntrar: () => cargarColeccion(),
     alSalir: () => location.reload(),
     demo: import.meta.env.DEV ? () => cargarColeccion(true) : null,
   });
-}, (ev) => {
-  // GitHub Pages lo manda comprimido: el total es el tamaño comprimido y lo descargado ya descomprimido, así que
-  // puede pasar de 100. Se queda en 99 % hasta que acaba de cargar.
-  if (ev.total) $("pct").textContent = Math.min(99, Math.round((ev.loaded / ev.total) * 100)) + " %";
-}, (err) => {
-  carga.textContent = "No se ha podido cargar la habitación";
+}).catch((err) => {
+  carga.textContent = "No se ha podido cargar la habitación. Comprueba la conexión y recarga la página.";
   console.error(err);
 });
 
 addEventListener("resize", () => {
-  camara.aspect = innerWidth / innerHeight;
-  camara.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  controles.minDistance = distanciaPara(RADIO, 2.6);
-  if (modo === "lejos") esf.radius = lejos();
+  medida();
+  // Parado delante de algo, se vuelve a encuadrar (girar el móvil, cambiar el tamaño de la ventana).
+  if (vuelo || !actual) return;
+  if (modo === "mueble") { const e = vistaMueble(actual); volar(e.pos, e.target, 0); }
+  else if (modo === "pieza" && piezaSel) { const e = encuadrePieza(piezaSel); volar(e.pos, e.target, 0); }
 });
 
 // Web instalable (vite-plugin-pwa): busca versión nueva al abrir y cada vez que vuelve a primer plano.
@@ -1492,72 +1375,38 @@ registerSW({
 });
 
 // Para depurar desde la consola (solo en desarrollo).
-if (import.meta.env.DEV) window.__lab = { escena, camara, renderer, controles, esf, entrar, get muebles() { return MUEBLES; }, muebleEn, irMueble, irPieza, releerColeccion, foto3d, get datos() { return DATOS; }, repintarPantallas, ponerPieza, abrirNuevaPieza, verFicha, fichaDe, avisoEbay, get piezaSel() { return piezaSel; }, get modo() { return modo; }, set modo(v) { modo = v; } };
+if (import.meta.env.DEV) window.__lab = { escena, camara, renderer, cam, irVista, objetivo, tocar, ponerLed, get muebles() { return MUEBLES; }, get actual() { return actual; }, get pila() { return pila; }, irMueble, irPieza, releerColeccion, foto3d, get datos() { return DATOS; }, repintarPantallas, ponerPieza, abrirNuevaPieza, verFicha, fichaDe, avisoEbay, get piezaSel() { return piezaSel; }, get modo() { return modo; } };
 
 // --- Bucle ---------------------------------------------------------------------------------------------
 let antes = performance.now();
 renderer.setAnimationLoop((ahora) => {
-  const dt = Math.min(0.05, (ahora - antes) / 1000);
+  const dt = Math.min(0.05, Math.max(0, ahora - antes) / 1000);
   antes = ahora;
+  if (modo === "cargando") return;
   if (LIGERO && movilAbierto()) return;   // móvil: con el ordenador a pantalla completa la habitación no se ve
   if (fichaAbierta()) return;   // con la ficha abierta la habitación se queda quieta y desenfocada detrás
-  if (modo === "lejos" || modo === "cargando") {
-    // Vuelta completa y lenta (una cada ~36 s), con un leve cabeceo. Si la has girado tú: sigue con la inercia
-    // del dedo, se frena, y pasados unos segundos la vuelta sola arranca de nuevo poco a poco.
-    if (!GIRO.arrastre) {
-      const fr = Math.exp(-dt * 3.5);
-      esf.theta += GIRO.vTheta * dt; GIRO.phi = THREE.MathUtils.clamp(GIRO.phi + GIRO.vPhi * dt, 0.6, 1.3);
-      GIRO.vTheta *= fr; GIRO.vPhi *= fr;
-      if (ahora > GIRO.pausa) GIRO.auto = Math.min(1, GIRO.auto + dt / 2.5);
-      // El cabeceo vuelve a la altura de siempre muy despacio.
-      if (GIRO.auto > 0) GIRO.phi += (POLAR_LEJOS - GIRO.phi) * (1 - Math.exp(-dt * 0.6 * GIRO.auto));
-    }
-    reloj += dt * GIRO.auto;
-    esf.radius = lejos();
-    esf.theta += dt * (2 * Math.PI / 36) * GIRO.auto;
-    esf.phi = GIRO.phi + 0.04 * Math.sin(reloj * 0.5);
-    colocar();
-  } else if (vuelo) {
-    const t = Math.min(1, (ahora - vuelo.t0) / vuelo.dur), k = suave(t);
-    camara.position.lerpVectors(vuelo.p0, vuelo.p1, k);
-    mirada.lerpVectors(vuelo.q0, vuelo.q1, k);
-    camara.lookAt(mirada);
-    if (t >= 1) { const fin = vuelo.fin; vuelo = null; fin && fin(); }
-  } else if (anim) {
-    const t = Math.min(1, (ahora - anim.t0) / anim.dur);
-    const k = suave(t);
-    esf.radius = THREE.MathUtils.lerp(anim.desde.radius, anim.hasta.radius, k);
-    esf.phi = THREE.MathUtils.lerp(anim.desde.phi, anim.hasta.phi, k);
-    esf.theta = THREE.MathUtils.lerp(anim.desde.theta, anim.hasta.theta, k);
-    controles.target.lerpVectors(anim.tDesde, CENTRO, k);
-    colocar();
-    if (t >= 1) { const fin = anim.fin; anim = null; fin && fin(); }
-  } else if (modo === "dentro") {
-    controles.update();
-  }
-  actualizarParedes(dt);
-  actualizarSilla(dt);
+  moverCamara(dt, performance.now());
   moverEtiquetas();
-  if (LIGERO && !hayQueDibujar(ahora)) return;
+  if (!hayQueDibujar(ahora)) return;
   if (LIGERO) resolucion(ahora);
   ultimoDibujo = ahora;
+  tonoPiezas(false); finas(camara);
   renderer.render(escena, camara);
 });
-// Móvil: se dibuja mientras algo se mueve (la vuelta del principio, los vuelos de cámara, el dedo y lo que tarda
-// en asentarse) y, quieta, solo dos veces por segundo (por si llega una imagen o un modelo que aún cargaba).
+// Se dibuja mientras algo se mueve (los vuelos de cámara, el puntero y lo que tarda en asentarse) y, quieta, solo
+// dos veces por segundo (por si llega una imagen o un modelo que aún cargaba): así no gasta ni calienta.
 let ultimoDibujo = 0, despierto = 0;
 const camAntes = new THREE.Matrix4();
 let camQuieta = 0;
 function hayQueDibujar(ahora) {
   if (!camAntes.equals(camara.matrixWorld)) { camAntes.copy(camara.matrixWorld); despierto = ahora + 900; camQuieta = ahora; }
-  return modo === "lejos" || modo === "cargando" || modo === "entrando" || modo === "saliendo" || vuelo || anim || ahora < despierto || ahora - ultimoDibujo > 500;
+  return vuelo || ahora < despierto || ahora - ultimoDibujo > 500;
 }
-// Móvil: mientras la cámara se mueve (zoom, giro, vuelos entre piezas) se dibuja a resolución normal (1×), que es
-// lo que da fluidez; en cuanto se para un momento, un fotograma nítido (hasta 1,5×).
+// Móvil: mientras la cámara se mueve se dibuja a resolución normal (1×), que es lo que da fluidez; en cuanto se
+// para un momento, un fotograma nítido (hasta 1,5×).
 const NITIDA = Math.min(devicePixelRatio, 1.5), MOVIENDO = Math.min(devicePixelRatio, 1);
 function resolucion(ahora) {
-  const moviendo = vuelo || anim || (modo === "dentro" && ahora - camQuieta < 180);   // la vuelta lenta del principio, nítida
-  const r = moviendo ? MOVIENDO : NITIDA;
+  const r = vuelo || ahora - camQuieta < 180 ? MOVIENDO : NITIDA;
   if (renderer.getPixelRatio() !== r) renderer.setPixelRatio(r);
 }
-if (LIGERO) for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "resize"]) addEventListener(ev, () => { despierto = performance.now() + 900; }, { capture: true, passive: true });
+for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "resize"]) addEventListener(ev, () => { despierto = performance.now() + 900; }, { capture: true, passive: true });
