@@ -3,8 +3,9 @@
 // Para cada usuario:
 //  · Las piezas con fuente «Guía» y enlace de PriceCharting/SportsCardsPro toman el precio del día
 //    (y las nuevas con enlace que aún están «Pendiente de buscar referencia»).
-//  · Las de eBay con enlace se vigilan: si la guía da un precio parecido (±20 %) al puesto a mano,
-//    pasan a «Guía». Si no, conservan su valor, igual que las sin comparables o con valor a mano.
+//  · Las de eBay («Usar ventas de eBay») se quedan siempre con eBay: esta revisión nunca las pasa
+//    a «Guía», aunque la guía tenga precio (decisión de Diego, 24 dic 2026). Conservan su valor,
+//    igual que las sin comparables o con valor a mano. Solo Diego les quita la marca.
 //  · Las nuevas sin enlace (Pokémon, Dragon Ball, videojuegos) buscan su ficha en PriceCharting una vez;
 //    con valor a mano pasan a «Guía» solo si el precio se parece (±20 %).
 //  · Todas reciben el punto de hoy en su historial; si faltaran días (por ejemplo, si un día
@@ -35,7 +36,7 @@ const addDay = (d) => {
   return t.toISOString().slice(0, 10);
 };
 const money = (n) => "$" + n.toLocaleString("es-ES", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
-// Diferencia máxima (20 %) para que una pieza de eBay pase a la guía.
+// Diferencia máxima (20 %) para que una pieza con valor a mano y enlace recién encontrado pase a la guía.
 const SIMILAR = 0.2;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -136,7 +137,8 @@ for (const row of items) {
   }
 
   // Piezas nuevas sin enlace: se busca su ficha en PriceCharting una sola vez.
-  let justLinked = !!it.ref && it.ref !== row.data.ref && value != null; // enlace heredado con valor puesto a mano: se vigila
+  // Enlace heredado con valor puesto a mano: se vigila. Las de eBay no, se quedan con eBay.
+  let justLinked = !!it.ref && it.ref !== row.data.ref && value != null && it.source !== "ebay";
   if (!it.ref && !it.pending && !it.linkSearch && canSearchGuide(it) && (it.source === "manual" || it.source === "ebay")) {
     await sleep(1500);
     const found = await findGuideUrl(it).then(
@@ -149,7 +151,7 @@ for (const row of items) {
         it.ref = found.url;
         console.log(`  ${it.name}: enlace encontrado → ${found.title} (${found.set})`);
         if (value == null) it.sourceName = "Pendiente de buscar referencia";
-        else justLinked = true;
+        else justLinked = it.source !== "ebay"; // las de eBay guardan el enlace, pero siguen con eBay
       } else {
         it.priceNote = "No encontré esta pieza en PriceCharting. Si está, pega el enlace de su ficha.";
         console.log(`  ${it.name}: no se encontró en PriceCharting, se mantiene ${value ?? "—"}`);
@@ -157,9 +159,9 @@ for (const row of items) {
     }
   }
 
-  const ebayWatch = it.source === "ebay" && isPriceGuideUrl(it.ref) && !it.pending;
-  const watch = ebayWatch || justLinked; // pasan a la guía solo si su precio se parece al puesto a mano
-  const mineLabel = ebayWatch ? "al de eBay" : "al tuyo";
+  // Las de eBay no se vigilan: se quedan siempre con eBay (las revisa Claude Duet a mano cada mes).
+  const watch = justLinked; // pasan a la guía solo si su precio se parece al puesto a mano
+  const mineLabel = "al tuyo";
   if (isAuto(it) || watch) {
     const got = await pricesFor(it.ref);
     if (blocked.has(it.ref)) blockedNames.push(it.name);
@@ -197,9 +199,6 @@ for (const row of items) {
       it.sourceName = evidence;
       delete it.priceNote;
       updated++;
-    } else if (ebayWatch) {
-      if (v != null) console.log(`  ${it.name}: ${site} ${gradeLabel(it)} ${money(v)} no se parece al de eBay (${money(value)}), sigue con eBay`);
-      kept++;
     } else if (justLinked) {
       // Enlace recién encontrado que no cuadra: puede ser otra versión de la carta. Se avisa en la ficha.
       const why = v != null ? `da ${money(v)} (${gradeLabel(it)}) frente a tus ${money(value)}` : prices ? `no tiene precio ${gradeLabel(it)}` : "no se pudo leer hoy";

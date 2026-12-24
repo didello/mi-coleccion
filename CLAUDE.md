@@ -6,8 +6,8 @@ Algunas piezas no tienen datos en PriceCharting: sobre todo cartas de Dragon Bal
 
 - **Quién y cuándo:** Claude Duet lo hace a mano el día 1 de cada mes, con el sí de Diego. Entra en eBay, calcula la mediana de las últimas 10 ventas cerradas de cada pieza (en las gradeadas, solo ventas de la misma empresa y nota) y la escribe en la ficha de la pieza, en «Valor manual», con la casilla «Usar ventas de eBay» marcada.
 - **En los datos:** esas piezas quedan con `source: "ebay"` en su documento de `items`.
-- **La revisión diaria no las pisa:** `scripts/update-prices.mjs` deja su valor como está y solo les añade el punto del día al historial. La única excepción, ya prevista en el código, es una pieza con enlace de PriceCharting cuya guía da un precio parecido (±20 %): esa pasa sola a «Guía».
-- **Cuando PriceCharting tenga datos:** el día 1, antes de calcular, Claude Duet comprueba si alguna de estas piezas ya tiene ventas en PriceCharting. Si las tiene, le quita la marca «Usar ventas de eBay» para que la revisión diaria la vuelva a valorar sola.
+- **La revisión diaria no las pisa nunca:** `scripts/update-prices.mjs` deja su valor como está y solo les añade el punto del día al historial. Aunque tengan enlace de PriceCharting y la guía dé un precio parecido, siguen con eBay (antes pasaban solas a «Guía» si la guía estaba a ±20 %; Diego lo quitó el 24 dic 2026 porque estas cartas tienen poco mercado y la guía se aleja mucho de las ventas reales).
+- **Cuando PriceCharting tenga datos:** no se pasan a la guía. Siguen con la revisión manual de Claude Duet. Solo se les quita la marca «Usar ventas de eBay» si Diego lo pide.
 - **No cambiar sin hablarlo con Diego:** cualquier cambio en `update-prices.mjs` tiene que seguir respetando las piezas con `source: "ebay"`.
 
 ## Ventas de eBay en la ficha (piezas con «Usar ventas de eBay»)
